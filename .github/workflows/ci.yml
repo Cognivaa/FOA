@@ -1,0 +1,85 @@
+name: FOA Continuous Integration Pipeline
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  backend-test:
+    name: Backend Test & Lint Suite
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: foa_test_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: 'Backend/package-lock.json'
+
+      - name: Install Backend Dependencies
+        working-directory: ./Backend
+        run: npm ci
+
+      - name: Initialize Prisma Schema & Database
+        working-directory: ./Backend
+        env:
+          DATABASE_URL: postgresql://postgres:password@localhost:5432/foa_test_db?schema=public
+        run: |
+          npx prisma generate
+          npx prisma db push
+          node prisma/seed.js
+
+      - name: Run Automated Jest Test Suite
+        working-directory: ./Backend
+        env:
+          PORT: 5000
+          NODE_ENV: test
+          DATABASE_URL: postgresql://postgres:password@localhost:5432/foa_test_db?schema=public
+          JWT_ACCESS_SECRET: ci_test_access_secret_key_12345
+          JWT_REFRESH_SECRET: ci_test_refresh_secret_key_12345
+        run: npm test
+
+  frontend-build:
+    name: Frontend Compilation Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: 'Frontend/package-lock.json'
+
+      - name: Install Frontend Dependencies
+        working-directory: ./Frontend
+        run: npm ci
+
+      - name: Build Vite Production Assets
+        working-directory: ./Frontend
+        run: npm run build
+

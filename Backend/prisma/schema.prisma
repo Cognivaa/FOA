@@ -1,0 +1,1545 @@
+// ============================================================
+// Font Office Automation (FOA) – Prisma Schema
+// Stack: Node.js + Express + PostgreSQL
+// Version: 1.0.0
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// ENUMS
+// ============================================================
+
+enum OrgStatus {
+  ACTIVE
+  SUSPENDED
+  INACTIVE
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum CompanyStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum SubscriptionStatus {
+  TRIAL
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+
+enum RoleScope {
+  ORGANIZATION
+  COMPANY
+}
+
+enum ProgressMode {
+  MANUAL
+  AUTOMATIC
+  HYBRID
+}
+
+enum WorkType {
+  PROJECT
+  INTERNAL
+}
+
+enum TaskLevel {
+  TASK
+  SUBTASK
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum TaskStatus {
+  OPEN
+  IN_PROGRESS
+  COMPLETED
+  BLOCKED
+  CANCELLED
+}
+
+enum ProjectStatus {
+  DRAFT
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  CANCELLED
+}
+
+enum PhaseStatus {
+  PLANNED
+  IN_PROGRESS
+  COMPLETED
+  ON_HOLD
+}
+
+enum JobStatus {
+  OPEN
+  IN_PROGRESS
+  COMPLETED
+  BILLED
+  CANCELLED
+}
+
+enum SourceType {
+  QUOTATION
+  TENDER
+  MANUAL
+}
+
+enum QuotationStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+  SENT
+  CONVERTED
+  EXPIRED
+}
+
+enum TenderStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_EVALUATION
+  WON
+  LOST
+  CANCELLED
+}
+
+enum ApprovalModule {
+  QUOTATION
+  TENDER
+  BILL
+  PAYMENT
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum BillingMode {
+  MULTIPLE
+  SINGLE_FINAL
+}
+
+enum PaymentAllocationMethod {
+  INVOICE_LEVEL
+  COMPONENT_WISE
+}
+
+enum BillType {
+  JOB_WISE
+  DIRECT_CASH
+}
+
+enum BillStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  ISSUED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  PARTIALLY_PAID
+  PAID
+  OVERDUE
+}
+
+enum PaymentRecordStatus {
+  PENDING
+  APPROVED
+  REVERSED
+}
+
+enum PaymentMode {
+  CASH
+  BANK
+  UPI
+  CHEQUE
+  OTHER
+}
+
+enum TaxType {
+  GST
+  CGST_SGST
+  IGST
+  OTHER
+}
+
+enum DocumentStatus {
+  ACTIVE
+  DELETED
+}
+
+enum NotificationStatus {
+  UNREAD
+  READ
+}
+
+enum LedgerEntryStatus {
+  POSTED
+  REVERSED
+}
+
+enum AssignmentStatus {
+  ACTIVE
+  REMOVED
+}
+
+enum OfferStatus {
+  DRAFT
+  SENT
+  ACCEPTED
+  REJECTED
+  EXPIRED
+  CANCELLED
+}
+
+enum JoiningLetterStatus {
+  DRAFT
+  ISSUED
+  ACKNOWLEDGED
+}
+
+// ============================================================
+// PLATFORM – SUPER ADMIN LEVEL
+// ============================================================
+
+model SubscriptionPlan {
+  id          String  @id @default(uuid()) @db.Uuid
+  name        String  @db.VarChar(100)
+  description String?
+  price       Decimal @db.Decimal(10, 2)
+  currency    String  @default("INR") @db.VarChar(10)
+
+  maxCompanies Int @default(1)
+  maxEmployees Int @default(10)
+  maxStorageGb Int @default(5)
+
+  features Json @default("{}")
+
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  subscriptions Subscription[]
+
+  @@map("subscription_plans")
+}
+
+model Organization {
+  id   String @id @default(uuid()) @db.Uuid
+  name String @db.VarChar(255)
+  slug String @unique @db.VarChar(100)
+
+  ownerUserId String @db.Uuid
+
+  email String @db.VarChar(255)
+  phone String @db.VarChar(20)
+
+  addressLine String? @db.VarChar(500)
+  city        String? @db.VarChar(100)
+  state       String? @db.VarChar(100)
+  country     String? @db.VarChar(100)
+  postalCode  String? @db.VarChar(20)
+
+  status OrgStatus @default(ACTIVE)
+
+  subscriptionId String? @db.Uuid
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  subscription           Subscription?
+  companies              Company[]
+  memberships            Membership[]
+  userCompanyAssignments UserCompanyAssignment[]
+  roles                  Role[]
+  rolePermissions        RolePermission[]
+  organizationSettings   OrganizationSettings?
+  clients                Client[]
+  quotations             Quotation[]
+  tenders                Tender[]
+  projects               Project[]
+  projectPhases          ProjectPhase[]
+  jobs                   Job[]
+  departments            Department[]
+  workCategories         WorkCategory[]
+  tasks                  Task[]
+  workAssignments        WorkAssignment[]
+  workUpdates            WorkUpdate[]
+  billingConfigurations  BillingConfiguration[]
+  taxConfigurations      TaxConfiguration[]
+  bills                  Bill[]
+  payments               Payment[]
+  paymentAllocations     PaymentAllocation[]
+  financialLedgerEntries FinancialLedgerEntry[]
+  approvals              Approval[]
+  documents              Document[]
+  notifications          Notification[]
+  auditLogs              AuditLog[]
+  offerLetters           OfferLetter[]
+  joiningLetters         JoiningLetter[]
+
+  @@index([status])
+  @@map("organizations")
+}
+
+model Subscription {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @unique @db.Uuid
+  planId         String @db.Uuid
+
+  status    SubscriptionStatus @default(TRIAL)
+  startDate DateTime
+  endDate   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  plan         SubscriptionPlan @relation(fields: [planId], references: [id])
+
+  @@map("subscriptions")
+}
+
+// ============================================================
+// USERS – SHARED IDENTITY
+// ============================================================
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  name         String     @db.VarChar(255)
+  email        String     @unique @db.VarChar(255)
+  phone        String?    @db.VarChar(20)
+  passwordHash       String     @db.VarChar(255)
+  mustChangePassword Boolean    @default(false)
+  status             UserStatus @default(ACTIVE)
+
+  isPlatformAdmin Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  memberships             Membership[]
+  userCompanyAssignments  UserCompanyAssignment[]
+  refreshTokens           RefreshToken[]
+  managedDepartments      Department[]            @relation("DepartmentManager")
+  managedProjects         Project[]               @relation("ProjectManager")
+  createdTasks            Task[]                  @relation("TaskCreator")
+  assignedWorkAssignments WorkAssignment[]        @relation("AssignedUser")
+  givenWorkAssignments    WorkAssignment[]        @relation("AssignedBy")
+  workUpdates             WorkUpdate[]
+  receivedPayments        Payment[]
+  createdQuotations       Quotation[]
+  createdTenders          Tender[]
+  createdBills            Bill[]
+  sentNotifications       Notification[]          @relation("NotificationSender")
+  receivedNotifications   Notification[]          @relation("NotificationRecipient")
+  auditLogs               AuditLog[]
+  createdLedgerEntries    FinancialLedgerEntry[]
+  uploadedDocuments       Document[]
+  createdOfferLetters     OfferLetter[]           @relation("OfferCreator")
+  acceptedOfferLetters    OfferLetter[]           @relation("OfferCreatedEmployee")
+  joiningLetters          JoiningLetter[]         @relation("JoiningEmployee")
+  createdJoiningLetters   JoiningLetter[]         @relation("JoiningCreator")
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  tokenHash String   @unique @db.VarChar(500)
+  expiresAt DateTime
+  revoked   Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model PasswordResetToken {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  tokenHash String   @unique @db.VarChar(500)
+  expiresAt DateTime
+  used      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@map("password_reset_tokens")
+}
+
+// ============================================================
+// ORGANIZATION & COMPANY
+// ============================================================
+
+model Company {
+  id             String  @id @default(uuid()) @db.Uuid
+  organizationId String  @db.Uuid
+  companyName    String  @db.VarChar(255)
+  companyCode    String  @db.VarChar(50)
+  gstin          String? @db.VarChar(20)
+  pan            String? @db.VarChar(15)
+  email          String? @db.VarChar(255)
+  phone          String? @db.VarChar(20)
+
+  addressLine String? @db.VarChar(500)
+  city        String? @db.VarChar(100)
+  state       String? @db.VarChar(100)
+  country     String? @db.VarChar(100)
+  postalCode  String? @db.VarChar(20)
+
+  financialYearStart String? @db.VarChar(10) // e.g. "04-01" (April 1)
+  logoUrl            String? @db.VarChar(500)
+
+  // Numbering prefix settings stored as JSON
+  settings Json @default("{}")
+
+  status CompanyStatus @default(ACTIVE)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  organization           Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userCompanyAssignments UserCompanyAssignment[]
+  clients                Client[]
+  quotations             Quotation[]
+  tenders                Tender[]
+  projects               Project[]
+  projectPhases          ProjectPhase[]
+  jobs                   Job[]
+  departments            Department[]
+  workCategories         WorkCategory[]
+  tasks                  Task[]
+  workAssignments        WorkAssignment[]
+  workUpdates            WorkUpdate[]
+  billingConfigurations  BillingConfiguration[]
+  taxConfigurations      TaxConfiguration[]
+  bills                  Bill[]
+  payments               Payment[]
+  paymentAllocations     PaymentAllocation[]
+  financialLedgerEntries FinancialLedgerEntry[]
+  approvals              Approval[]
+  documents              Document[]
+  notifications          Notification[]
+  auditLogs              AuditLog[]
+  offerLetters           OfferLetter[]
+  joiningLetters         JoiningLetter[]
+
+  @@unique([organizationId, companyCode])
+  @@index([organizationId, status])
+  @@map("companies")
+}
+
+// ============================================================
+// MEMBERSHIP & ACCESS
+// ============================================================
+
+model Membership {
+  id             String     @id @default(uuid()) @db.Uuid
+  organizationId String     @db.Uuid
+  userId         String     @db.Uuid
+  employeeCode   String?    @db.VarChar(50)
+  designation    String?    @db.VarChar(255)
+  status         UserStatus @default(ACTIVE)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+  @@map("memberships")
+}
+
+model UserCompanyAssignment {
+  id               String           @id @default(uuid()) @db.Uuid
+  organizationId   String           @db.Uuid
+  companyId        String           @db.Uuid
+  userId           String           @db.Uuid
+  roleIds          String[]         @db.Uuid
+  departmentId     String?          @db.Uuid
+  isDefaultCompany Boolean          @default(false)
+  status           AssignmentStatus @default(ACTIVE)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  company      Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, companyId, userId])
+  @@index([organizationId, userId])
+  @@map("user_company_assignments")
+}
+
+// ============================================================
+// ROLES & PERMISSIONS
+// ============================================================
+
+model Role {
+  id             String     @id @default(uuid()) @db.Uuid
+  organizationId String     @db.Uuid
+  name           String     @db.VarChar(100)
+  description    String?
+  scope          RoleScope  @default(COMPANY)
+  isSystemRole   Boolean    @default(false)
+  status         UserStatus @default(ACTIVE)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  rolePermissions RolePermission[]
+
+  @@index([organizationId, scope])
+  @@map("roles")
+}
+
+model Permission {
+  id          String  @id @default(uuid()) @db.Uuid
+  code        String  @unique @db.VarChar(100) // e.g. "billing.create"
+  module      String  @db.VarChar(50) // e.g. "billing"
+  action      String  @db.VarChar(50) // e.g. "create"
+  description String?
+
+  rolePermissions RolePermission[]
+
+  @@index([module])
+  @@map("permissions")
+}
+
+model RolePermission {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  roleId         String @db.Uuid
+  permissionId   String @db.Uuid
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  role         Role         @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission   @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, roleId, permissionId])
+  @@map("role_permissions")
+}
+
+// ============================================================
+// ORGANIZATION SETTINGS
+// ============================================================
+
+model OrganizationSettings {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @unique @db.Uuid
+
+  // Module toggles
+  projectOperationsEnabled  Boolean @default(true)
+  internalOperationsEnabled Boolean @default(true)
+
+  // Employee settings
+  multiCompanyAssignmentEnabled Boolean @default(true)
+
+  // Approval toggles
+  quotationApprovalEnabled Boolean @default(false)
+  tenderApprovalEnabled    Boolean @default(false)
+  billApprovalEnabled      Boolean @default(false)
+  paymentApprovalEnabled   Boolean @default(false)
+
+  // Project progress
+  defaultProgressMode         ProgressMode @default(HYBRID)
+  defaultTaskProgressWeight   Decimal      @default(1) @db.Decimal(5, 2)
+  hybridManualContribution    Decimal      @default(0.30) @db.Decimal(5, 2)
+  hybridAutomaticContribution Decimal      @default(0.70) @db.Decimal(5, 2)
+
+  // Billing
+  allowMultipleBillsPerJob Boolean                 @default(true)
+  paymentAllocationMethod  PaymentAllocationMethod @default(INVOICE_LEVEL)
+  allowJobWiseBilling      Boolean                 @default(true)
+  allowDirectCashBilling   Boolean                 @default(true)
+  taxInclusivePricing      Boolean                 @default(false)
+
+  // Financial
+  defaultCurrency           String @default("INR") @db.VarChar(10)
+  defaultFinancialYearStart String @default("04-01") @db.VarChar(10)
+
+  // Notification preferences stored as JSON
+  notificationPreferences Json @default("{}")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@map("organization_settings")
+}
+
+// ============================================================
+// CLIENTS
+// ============================================================
+
+model Client {
+  id             String  @id @default(uuid()) @db.Uuid
+  organizationId String  @db.Uuid
+  companyId      String  @db.Uuid
+  clientCode     String  @db.VarChar(50)
+  clientName     String  @db.VarChar(255)
+  contactPerson  String? @db.VarChar(255)
+  email          String? @db.VarChar(255)
+  phone          String? @db.VarChar(20)
+  gstin          String? @db.VarChar(20)
+
+  billingAddress  Json?
+  shippingAddress Json?
+
+  status UserStatus @default(ACTIVE)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  company      Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  quotations   Quotation[]
+  tenders      Tender[]
+  projects     Project[]
+  bills        Bill[]
+
+  @@unique([organizationId, companyId, clientCode])
+  @@index([organizationId, companyId])
+  @@map("clients")
+}
+
+// ============================================================
+// QUOTATIONS
+// ============================================================
+
+model Quotation {
+  id              String @id @default(uuid()) @db.Uuid
+  organizationId  String @db.Uuid
+  companyId       String @db.Uuid
+  quotationNumber String @db.VarChar(50)
+  clientId        String @db.Uuid
+
+  projectName String  @db.VarChar(255)
+  description String?
+
+  quotationDate DateTime @db.Date
+  validUntil    DateTime @db.Date
+
+  // Totals stored in integer paise (INR minor units)
+  subtotal      BigInt @default(0)
+  discountTotal BigInt @default(0)
+  taxTotal      BigInt @default(0)
+  grandTotal    BigInt @default(0)
+
+  termsAndConditions String?
+
+  approvalStatus     String?         @db.VarChar(50) // references Approval
+  status             QuotationStatus @default(DRAFT)
+  convertedProjectId String?         @db.Uuid
+
+  createdBy String   @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization     Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  company          Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  client           Client          @relation(fields: [clientId], references: [id])
+  creator          User            @relation(fields: [createdBy], references: [id])
+  items            QuotationItem[]
+  approvals        Approval[]
+  convertedProject Project?        @relation("QuotationProject", fields: [convertedProjectId], references: [id])
+
+  @@unique([organizationId, companyId, quotationNumber])
+  @@index([organizationId, companyId, status])
+  @@map("quotations")
+}
+
+model QuotationItem {
+  id             String  @id @default(uuid()) @db.Uuid
+  quotationId    String  @db.Uuid
+  description    String  @db.VarChar(500)
+  quantity       Decimal @db.Decimal(10, 3)
+  unit           String? @db.VarChar(50)
+  rate           BigInt // paise
+  discountAmount BigInt  @default(0)
+  taxableAmount  BigInt
+  taxRate        Decimal @db.Decimal(5, 2)
+  taxAmount      BigInt
+  totalAmount    BigInt
+  sortOrder      Int     @default(0)
+
+  quotation Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+
+  @@index([quotationId])
+  @@map("quotation_items")
+}
+
+// ============================================================
+// TENDERS
+// ============================================================
+
+model Tender {
+  id                String  @id @default(uuid()) @db.Uuid
+  organizationId    String  @db.Uuid
+  companyId         String  @db.Uuid
+  tenderNumber      String  @db.VarChar(50)
+  externalRefNumber String? @db.VarChar(100)
+
+  title      String  @db.VarChar(255)
+  department String? @db.VarChar(255)
+  clientId   String? @db.Uuid
+
+  publicationDate    DateTime? @db.Date
+  submissionDeadline DateTime? @db.Date
+
+  estimatedValue BigInt @default(0)
+  emdAmount      BigInt @default(0)
+  tenderFee      BigInt @default(0)
+
+  technicalProposal Json?
+  financialProposal Json?
+
+  status TenderStatus @default(DRAFT)
+  result String?      @db.VarChar(50)
+
+  convertedProjectId String? @db.Uuid
+
+  createdBy String   @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization     Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  company          Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  client           Client?          @relation(fields: [clientId], references: [id])
+  creator          User             @relation(fields: [createdBy], references: [id])
+  tenderDocuments  TenderDocument[]
+  approvals        Approval[]
+  convertedProject Project?         @relation("TenderProject", fields: [convertedProjectId], references: [id])
+
+  @@unique([organizationId, companyId, tenderNumber])
+  @@index([organizationId, companyId, status])
+  @@map("tenders")
+}
+
+model TenderDocument {
+  id           String  @id @default(uuid()) @db.Uuid
+  tenderId     String  @db.Uuid
+  documentId   String  @db.Uuid
+  documentType String? @db.VarChar(100)
+
+  tender   Tender   @relation(fields: [tenderId], references: [id], onDelete: Cascade)
+  document Document @relation(fields: [documentId], references: [id])
+
+  @@index([tenderId])
+  @@map("tender_documents")
+}
+
+// ============================================================
+// PROJECTS
+// ============================================================
+
+model Project {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  companyId      String @db.Uuid
+  projectNumber  String @db.VarChar(50)
+  projectName    String @db.VarChar(255)
+
+  sourceType SourceType @default(MANUAL)
+  sourceId   String?    @db.Uuid
+
+  clientId String? @db.Uuid
+
+  description    String?
+  startDate      DateTime? @db.Date
+  endDate        DateTime? @db.Date
+  contractAmount BigInt    @default(0)
+  budgetAmount   BigInt    @default(0)
+
+  progressMode       ProgressMode @default(HYBRID)
+  manualProgress     Decimal      @default(0) @db.Decimal(5, 2)
+  calculatedProgress Decimal      @default(0) @db.Decimal(5, 2)
+  finalProgress      Decimal      @default(0) @db.Decimal(5, 2)
+
+  projectManagerId String?       @db.Uuid
+  status           ProjectStatus @default(DRAFT)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization    Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  company         Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  client          Client?        @relation(fields: [clientId], references: [id])
+  projectManager  User?          @relation("ProjectManager", fields: [projectManagerId], references: [id])
+  phases          ProjectPhase[]
+  jobs            Job[]
+  tasks           Task[]
+  bills           Bill[]
+  sourceQuotation Quotation[]    @relation("QuotationProject")
+  sourceTender    Tender[]       @relation("TenderProject")
+
+  @@unique([organizationId, companyId, projectNumber])
+  @@index([organizationId, companyId, status])
+  @@map("projects")
+}
+
+// ============================================================
+// PROJECT PHASES
+// ============================================================
+
+model ProjectPhase {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  companyId      String @db.Uuid
+  projectId      String @db.Uuid
+  phaseName      String @db.VarChar(255)
+  sequence       Int    @default(1)
+
+  startDate DateTime? @db.Date
+  endDate   DateTime? @db.Date
+
+  progressMode       ProgressMode @default(HYBRID)
+  manualProgress     Decimal      @default(0) @db.Decimal(5, 2)
+  calculatedProgress Decimal      @default(0) @db.Decimal(5, 2)
+  finalProgress      Decimal      @default(0) @db.Decimal(5, 2)
+
+  status PhaseStatus @default(PLANNED)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  company      Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  jobs         Job[]
+  tasks        Task[]
+
+  @@index([projectId, sequence])
+  @@index([organizationId, companyId])
+  @@map("project_phases")
+}
+
+// ============================================================
+// JOBS
+// ============================================================
+
+model Job {
+  id             String  @id @default(uuid()) @db.Uuid
+  organizationId String  @db.Uuid
+  companyId      String  @db.Uuid
+  projectId      String  @db.Uuid
+  phaseId        String? @db.Uuid
+
+  jobNumber   String  @db.VarChar(50)
+  jobName     String  @db.VarChar(255)
+  description String?
+
+  estimatedCost BigInt @default(0)
+  actualCost    BigInt @default(0)
+
+  startDate DateTime? @db.Date
+  dueDate   DateTime? @db.Date
+
+  progressMode       ProgressMode @default(HYBRID)
+  manualProgress     Decimal      @default(0) @db.Decimal(5, 2)
+  calculatedProgress Decimal      @default(0) @db.Decimal(5, 2)
+  finalProgress      Decimal      @default(0) @db.Decimal(5, 2)
+
+  // Array of user UUIDs assigned to this job
+  assignedTo String[] @default([]) @db.Uuid
+
+  // Billing policy: { mode: 'MULTIPLE'|'SINGLE_FINAL', allowPartialBilling: true }
+  billingPolicy Json @default("{\"mode\":\"MULTIPLE\",\"allowPartialBilling\":true}")
+
+  status JobStatus @default(OPEN)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  company      Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  phase        ProjectPhase? @relation(fields: [phaseId], references: [id])
+  tasks        Task[]
+  bills        Bill[]
+
+  @@unique([organizationId, companyId, jobNumber])
+  @@index([projectId, phaseId])
+  @@map("jobs")
+}
+
+// ============================================================
+// DEPARTMENTS (Internal Office)
+// ============================================================
+
+model Department {
+  id             String     @id @default(uuid()) @db.Uuid
+  organizationId String     @db.Uuid
+  companyId      String     @db.Uuid
+  departmentName String     @db.VarChar(255)
+  departmentCode String     @db.VarChar(50)
+  managerId      String?    @db.Uuid
+  status         UserStatus @default(ACTIVE)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  company        Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  manager        User?          @relation("DepartmentManager", fields: [managerId], references: [id])
+  workCategories WorkCategory[]
+  tasks          Task[]
+  offerLetters   OfferLetter[]
+  joiningLetters JoiningLetter[]
+
+  @@unique([organizationId, companyId, departmentCode])
+  @@index([organizationId, companyId])
+  @@map("departments")
+}
+
+// ============================================================
+// WORK CATEGORIES (Internal Office)
+// ============================================================
+
+model WorkCategory {
+  id             String     @id @default(uuid()) @db.Uuid
+  organizationId String     @db.Uuid
+  companyId      String     @db.Uuid
+  departmentId   String     @db.Uuid
+  name           String     @db.VarChar(255)
+  description    String?
+  status         UserStatus @default(ACTIVE)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  company      Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  department   Department   @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  tasks        Task[]
+
+  @@index([organizationId, companyId, departmentId])
+  @@map("work_categories")
+}
+
+// ============================================================
+// UNIFIED TASKS (Project + Internal)
+// ============================================================
+
+model Task {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  companyId      String   @db.Uuid
+  workType       WorkType
+
+  // Project context (null for INTERNAL)
+  projectId String? @db.Uuid
+  phaseId   String? @db.Uuid
+  jobId     String? @db.Uuid
+
+  // Internal context (null for PROJECT)
+  departmentId   String? @db.Uuid
+  workCategoryId String? @db.Uuid
+
+  // Self-referential for subtasks
+  parentTaskId String?   @db.Uuid
+  taskLevel    TaskLevel @default(TASK)
+
+  title       String  @db.VarChar(500)
+  description String?
+
+  // Array of user UUIDs
+  assignedTo String[] @db.Uuid
+
+  startDate DateTime? @db.Date
+  dueDate   DateTime? @db.Date
+
+  priority Priority   @default(MEDIUM)
+  status   TaskStatus @default(OPEN)
+
+  progressMode       ProgressMode @default(HYBRID)
+  manualProgress     Decimal      @default(0) @db.Decimal(5, 2)
+  calculatedProgress Decimal      @default(0) @db.Decimal(5, 2)
+  finalProgress      Decimal      @default(0) @db.Decimal(5, 2)
+
+  estimatedHours Decimal @default(0) @db.Decimal(10, 2)
+  actualHours    Decimal @default(0) @db.Decimal(10, 2)
+
+  createdBy String?  @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  company      Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  project      Project?      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  phase        ProjectPhase? @relation(fields: [phaseId], references: [id])
+  job          Job?          @relation(fields: [jobId], references: [id])
+  department   Department?   @relation(fields: [departmentId], references: [id])
+  workCategory WorkCategory? @relation(fields: [workCategoryId], references: [id])
+  creator      User?         @relation("TaskCreator", fields: [createdBy], references: [id])
+
+  // Self-referential subtask hierarchy
+  parentTask Task?  @relation("TaskSubtasks", fields: [parentTaskId], references: [id])
+  subtasks   Task[] @relation("TaskSubtasks")
+
+  workAssignments WorkAssignment[]
+  workUpdates     WorkUpdate[]
+
+  @@index([organizationId, companyId, workType])
+  @@index([projectId, jobId])
+  @@index([departmentId, workCategoryId])
+  @@index([parentTaskId])
+  @@map("tasks")
+}
+
+// ============================================================
+// WORK ASSIGNMENTS
+// ============================================================
+
+model WorkAssignment {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @db.Uuid
+  companyId      String           @db.Uuid
+  workType       WorkType
+  projectId      String?          @db.Uuid
+  taskId         String           @db.Uuid
+  assignedUserId String           @db.Uuid
+  assignedBy     String?          @db.Uuid
+  assignedAt     DateTime         @default(now())
+  status         AssignmentStatus @default(ACTIVE)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  company      Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  task         Task         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  assignedUser User         @relation("AssignedUser", fields: [assignedUserId], references: [id])
+  assigner     User?        @relation("AssignedBy", fields: [assignedBy], references: [id])
+
+  @@index([taskId, assignedUserId])
+  @@index([organizationId, assignedUserId])
+  @@map("work_assignments")
+}
+
+// ============================================================
+// WORK UPDATES (Progress log)
+// ============================================================
+
+model WorkUpdate {
+  id             String  @id @default(uuid()) @db.Uuid
+  organizationId String  @db.Uuid
+  companyId      String  @db.Uuid
+  taskId         String  @db.Uuid
+  userId         String? @db.Uuid
+
+  previousProgress Decimal @default(0) @db.Decimal(5, 2)
+  newProgress      Decimal @default(0) @db.Decimal(5, 2)
+
+  comment     String?
+  attachments String[] @db.Uuid
+
+  createdAt DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  company      Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  task         Task         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user         User?        @relation(fields: [userId], references: [id])
+
+  @@index([taskId, createdAt])
+  @@map("work_updates")
+}
+
+// ============================================================
+// BILLING CONFIGURATION
+// ============================================================
+
+model BillingConfiguration {
+  id             String  @id @default(uuid()) @db.Uuid
+  organizationId String  @db.Uuid
+  companyId      String? @db.Uuid // null = org-level default
+
+  allowJobWiseBilling    Boolean @default(true)
+  allowDirectCashBilling Boolean @default(true)
+
+  jobBillingMode          BillingMode             @default(MULTIPLE)
+  partialPaymentEnabled   Boolean                 @default(true)
+  paymentAllocationMethod PaymentAllocationMethod @default(INVOICE_LEVEL)
+  billApprovalEnabled     Boolean                 @default(false)
+  paymentApprovalEnabled  Boolean                 @default(false)
+  taxInclusivePricing     Boolean                 @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  company      Company?     @relation(fields: [companyId], references: [id])
+
+  @@unique([organizationId, companyId])
+  @@map("billing_configurations")
+}
+
+// ============================================================
+// TAX CONFIGURATIONS
+// ============================================================
+
+model TaxConfiguration {
+  id             String  @id @default(uuid()) @db.Uuid
+  organizationId String  @db.Uuid
+  companyId      String? @db.Uuid
+  name           String  @db.VarChar(100)
+  taxType        TaxType
+
+  rate Decimal @db.Decimal(5, 2)
+
+  // e.g. [{"name":"CGST","rate":9},{"name":"SGST","rate":9}]
+  components Json @default("[]")
+
+  effectiveFrom DateTime? @db.Date
+  effectiveTo   DateTime? @db.Date
+
+  status UserStatus @default(ACTIVE)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  company      Company?     @relation(fields: [companyId], references: [id])
+  billItems    BillItem[]
+
+  @@index([organizationId, companyId, status])
+  @@map("tax_configurations")
+}
+
+// ============================================================
+// BILLS
+// ============================================================
+
+model Bill {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  companyId      String   @db.Uuid
+  billNumber     String   @db.VarChar(50)
+  billType       BillType
+
+  projectId String? @db.Uuid
+  phaseId   String? @db.Uuid
+  jobId     String? @db.Uuid
+  clientId  String? @db.Uuid
+
+  billDate DateTime  @db.Date
+  dueDate  DateTime? @db.Date
+
+  // All monetary values in integer paise
+  mainAmount        BigInt @default(0)
+  discountAmount    BigInt @default(0)
+  taxAmount         BigInt @default(0)
+  totalAmount       BigInt @default(0)
+  totalReceived     BigInt @default(0)
+  outstandingAmount BigInt @default(0)
+
+  paymentAllocationMethod PaymentAllocationMethod @default(INVOICE_LEVEL)
+
+  approvalStatus String?       @db.VarChar(50)
+  paymentStatus  PaymentStatus @default(PENDING)
+  status         BillStatus    @default(DRAFT)
+
+  createdBy String   @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  company            Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  project            Project?            @relation(fields: [projectId], references: [id])
+  job                Job?                @relation(fields: [jobId], references: [id])
+  client             Client?             @relation(fields: [clientId], references: [id])
+  creator            User                @relation(fields: [createdBy], references: [id])
+  billItems          BillItem[]
+  payments           Payment[]
+  paymentAllocations PaymentAllocation[]
+  approvals          Approval[]
+
+  @@unique([organizationId, companyId, billNumber])
+  @@index([organizationId, companyId, paymentStatus])
+  @@index([organizationId, companyId, status])
+  @@map("bills")
+}
+
+model BillItem {
+  id            String  @id @default(uuid()) @db.Uuid
+  billId        String  @db.Uuid
+  taxConfigId   String? @db.Uuid
+  description   String  @db.VarChar(500)
+  quantity      Decimal @db.Decimal(10, 3)
+  rate          BigInt
+  taxableAmount BigInt
+  taxRate       Decimal @db.Decimal(5, 2)
+  taxAmount     BigInt
+  totalAmount   BigInt
+  sortOrder     Int     @default(0)
+
+  bill      Bill              @relation(fields: [billId], references: [id], onDelete: Cascade)
+  taxConfig TaxConfiguration? @relation(fields: [taxConfigId], references: [id])
+
+  @@index([billId])
+  @@map("bill_items")
+}
+
+// ============================================================
+// PAYMENTS
+// ============================================================
+
+model Payment {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  companyId      String @db.Uuid
+  paymentNumber  String @db.VarChar(50)
+  billId         String @db.Uuid
+
+  paymentDate          DateTime            @db.Date
+  amount               BigInt
+  paymentMode          PaymentMode
+  transactionReference String?             @db.VarChar(255)
+  financialAccountId   String?             @db.Uuid
+  status               PaymentRecordStatus @default(PENDING)
+  receivedBy           String?             @db.Uuid
+  remarks              String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  company            Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  bill               Bill                @relation(fields: [billId], references: [id])
+  receiver           User?               @relation(fields: [receivedBy], references: [id])
+  paymentAllocations PaymentAllocation[]
+  approvals          Approval[]
+
+  @@unique([organizationId, companyId, paymentNumber])
+  @@index([organizationId, companyId, billId, paymentDate])
+  @@map("payments")
+}
+
+model PaymentAllocation {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  companyId      String @db.Uuid
+  paymentId      String @db.Uuid
+  billId         String @db.Uuid
+
+  mainAmountAllocated BigInt @default(0)
+  taxAmountAllocated  BigInt @default(0)
+  totalAllocated      BigInt
+
+  allocationMethod PaymentAllocationMethod
+
+  createdAt DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  company      Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  payment      Payment      @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  bill         Bill         @relation(fields: [billId], references: [id])
+
+  @@index([paymentId])
+  @@index([billId])
+  @@map("payment_allocations")
+}
+
+model FinancialLedgerEntry {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  companyId      String @db.Uuid
+
+  transactionType String @db.VarChar(100)
+  sourceType      String @db.VarChar(50)
+  sourceId        String @db.Uuid
+
+  debitAccountId  String? @db.Uuid
+  creditAccountId String? @db.Uuid
+
+  amount    BigInt
+  entryDate DateTime          @db.Date
+  status    LedgerEntryStatus @default(POSTED)
+
+  createdBy String?  @db.Uuid
+  createdAt DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  company      Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  creator      User?        @relation(fields: [createdBy], references: [id])
+
+  @@index([organizationId, companyId, entryDate])
+  @@index([sourceType, sourceId])
+  @@map("financial_ledger_entries")
+}
+
+// ============================================================
+// APPROVALS
+// ============================================================
+
+model Approval {
+  id             String         @id @default(uuid()) @db.Uuid
+  organizationId String         @db.Uuid
+  companyId      String         @db.Uuid
+  module         ApprovalModule
+  recordId       String         @db.Uuid
+
+  workflowVersion Int @default(1)
+  currentLevel    Int @default(1)
+
+  // Array of step objects stored as JSON:
+  // [{ level, approverIds, decision, remarks, decidedAt }]
+  approvalSteps Json @default("[]")
+
+  status ApprovalStatus @default(PENDING)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  company      Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  quotation    Quotation?   @relation(fields: [recordId], references: [id], map: "approval_quotation_fk")
+  tender       Tender?      @relation(fields: [recordId], references: [id], map: "approval_tender_fk")
+  bill         Bill?        @relation(fields: [recordId], references: [id], map: "approval_bill_fk")
+  payment      Payment?     @relation(fields: [recordId], references: [id], map: "approval_payment_fk")
+
+  @@index([organizationId, module, recordId])
+  @@index([organizationId, status])
+  @@map("approvals")
+}
+
+// ============================================================
+// DOCUMENTS
+// ============================================================
+
+model Document {
+  id             String         @id @default(uuid()) @db.Uuid
+  organizationId String         @db.Uuid
+  companyId      String         @db.Uuid
+  fileName       String         @db.VarChar(255)
+  storageKey     String         @db.VarChar(500) // S3/R2 object key
+  mimeType       String         @db.VarChar(100)
+  fileSizeBytes  Int
+  uploadedBy     String         @db.Uuid
+  status         DocumentStatus @default(ACTIVE)
+
+  createdAt DateTime @default(now())
+
+  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  company         Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  uploader        User             @relation(fields: [uploadedBy], references: [id])
+  tenderDocuments TenderDocument[]
+
+  @@index([organizationId, companyId])
+  @@map("documents")
+}
+
+// ============================================================
+// NOTIFICATIONS
+// ============================================================
+
+model Notification {
+  id             String  @id @default(uuid()) @db.Uuid
+  organizationId String  @db.Uuid
+  companyId      String? @db.Uuid
+  recipientId    String  @db.Uuid
+  senderId       String? @db.Uuid
+
+  title   String  @db.VarChar(255)
+  message String
+  link    String? @db.VarChar(500)
+
+  status NotificationStatus @default(UNREAD)
+
+  createdAt DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  company      Company?     @relation(fields: [companyId], references: [id])
+  recipient    User         @relation("NotificationRecipient", fields: [recipientId], references: [id])
+  sender       User?        @relation("NotificationSender", fields: [senderId], references: [id])
+
+  @@index([recipientId, status])
+  @@index([organizationId])
+  @@map("notifications")
+}
+
+// ============================================================
+// AUDIT LOGS
+// ============================================================
+
+model AuditLog {
+  id             String  @id @default(uuid()) @db.Uuid
+  organizationId String  @db.Uuid
+  companyId      String? @db.Uuid
+  userId         String? @db.Uuid
+
+  module     String  @db.VarChar(100)
+  action     String  @db.VarChar(100)
+  recordType String  @db.VarChar(100)
+  recordId   String? @db.Uuid
+
+  // Snapshot of changes
+  previousData Json?
+  newData      Json?
+
+  ipAddress String? @db.VarChar(50)
+  userAgent String? @db.VarChar(500)
+
+  createdAt DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  company      Company?     @relation(fields: [companyId], references: [id])
+  user         User?        @relation(fields: [userId], references: [id])
+
+  @@index([organizationId, companyId, createdAt(sort: Desc)])
+  @@index([recordType, recordId])
+  @@map("audit_logs")
+}
+
+// ============================================================
+// ATOMIC COUNTERS (for sequential numbering)
+// ============================================================
+
+model Counter {
+  id      String @id @default(uuid()) @db.Uuid
+  scope   String @db.VarChar(50) // e.g. "quotation", "bill", "project"
+  scopeId String @db.Uuid // companyId or organizationId
+  value   Int    @default(0)
+
+  @@unique([scope, scopeId])
+  @@map("counters")
+}
+
+// ============================================================
+// HR LETTERS (OFFER LETTERS & JOINING LETTERS)
+// ============================================================
+
+model OfferLetter {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  companyId      String @db.Uuid
+  offerNumber    String @db.VarChar(50)
+
+  candidateName    String  @db.VarChar(255)
+  candidateEmail   String  @db.VarChar(255)
+  candidatePhone   String? @db.VarChar(20)
+  candidateAddress String?
+
+  designation    String   @db.VarChar(255)
+  departmentId   String?  @db.Uuid
+  roleIds        String[] @db.Uuid
+  employmentType String   @default("FULL_TIME") @db.VarChar(50)
+  workLocation   String?  @db.VarChar(255)
+  employeeCode   String?  @db.VarChar(50)
+
+  // Annual CTC stored in integer paise (INR minor units)
+  salaryCtc BigInt @default(0)
+
+  offerDate   DateTime  @db.Date
+  joiningDate DateTime  @db.Date
+  expiryDate  DateTime? @db.Date
+
+  termsAndConditions String?
+  formatType         String      @default("STANDARD") @db.VarChar(50)
+  documentData       Json        @default("{}")
+  acceptanceToken    String      @unique @db.VarChar(128)
+  status             OfferStatus @default(DRAFT)
+
+  sentAt          DateTime?
+  acceptedAt      DateTime?
+  rejectedAt      DateTime?
+  rejectionReason String?
+
+  createdEmployeeUserId String? @db.Uuid
+  createdBy             String? @db.Uuid
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization        Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  company             Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  department          Department?    @relation(fields: [departmentId], references: [id])
+  createdEmployeeUser User?          @relation("OfferCreatedEmployee", fields: [createdEmployeeUserId], references: [id])
+  creator             User?          @relation("OfferCreator", fields: [createdBy], references: [id])
+  joiningLetter       JoiningLetter?
+
+  @@unique([organizationId, companyId, offerNumber])
+  @@index([organizationId, companyId, status])
+  @@map("offer_letters")
+}
+
+model JoiningLetter {
+  id             String  @id @default(uuid()) @db.Uuid
+  organizationId String  @db.Uuid
+  companyId      String  @db.Uuid
+  offerLetterId  String? @unique @db.Uuid
+  employeeUserId String  @db.Uuid
+  letterNumber   String  @db.VarChar(50)
+
+  employeeName     String  @db.VarChar(255)
+  employeeEmail    String  @db.VarChar(255)
+  employeeCode     String  @db.VarChar(50)
+  designation      String  @db.VarChar(255)
+  departmentId     String? @db.Uuid
+  joiningDate      DateTime @db.Date
+  reportingManager String? @db.VarChar(255)
+  workLocation     String? @db.VarChar(255)
+  salaryCtc        BigInt  @default(0)
+  probationMonths  Int     @default(6)
+
+  termsAndConditions String?
+  formatType         String              @default("STANDARD") @db.VarChar(50)
+  documentData       Json                @default("{}")
+  status             JoiningLetterStatus @default(DRAFT)
+
+  issuedAt       DateTime?
+  acknowledgedAt DateTime?
+  createdBy      String?   @db.Uuid
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  company      Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  offerLetter  OfferLetter? @relation(fields: [offerLetterId], references: [id])
+  employeeUser User         @relation("JoiningEmployee", fields: [employeeUserId], references: [id], onDelete: Cascade)
+  department   Department?  @relation(fields: [departmentId], references: [id])
+  creator      User?        @relation("JoiningCreator", fields: [createdBy], references: [id])
+
+  @@unique([organizationId, companyId, letterNumber])
+  @@index([organizationId, companyId, status])
+  @@map("joining_letters")
+}

@@ -1,0 +1,227 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Font Office Automation (FOA) - Multi-Tenant SaaS API",
+    "version": "1.0.0",
+    "description": "Production REST API for Font Office Automation ERP platform supporting multi-tenancy, dynamic RBAC, project hierarchy, internal operations, dual payment allocation, and double-entry financial ledger accounting."
+  },
+  "servers": [
+    {
+      "url": "/api/v1",
+      "description": "API v1 Endpoint"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      },
+      "CompanyHeader": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-company-id",
+        "description": "Active Company UUID"
+      },
+      "OrgHeader": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-organization-id",
+        "description": "Active Organization UUID"
+      }
+    }
+  },
+  "security": [
+    {
+      "BearerAuth": [],
+      "CompanyHeader": []
+    }
+  ],
+  "paths": {
+    "/health/database": {
+      "get": {
+        "summary": "Database connectivity health check",
+        "tags": ["Health"],
+        "security": [],
+        "responses": {
+          "200": { "description": "Database connected successfully" }
+        }
+      }
+    },
+    "/auth/register": {
+      "post": {
+        "summary": "Register a new tenant organization and owner user",
+        "tags": ["Authentication"],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["organizationName", "ownerName", "email", "password"],
+                "properties": {
+                  "organizationName": { "type": "string" },
+                  "ownerName": { "type": "string" },
+                  "email": { "type": "string" },
+                  "phone": { "type": "string" },
+                  "password": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Tenant registered successfully" }
+        }
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "summary": "User sign-in and token issuance",
+        "tags": ["Authentication"],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["email", "password"],
+                "properties": {
+                  "email": { "type": "string" },
+                  "password": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Login successful" }
+        }
+      }
+    },
+    "/auth/me": {
+      "get": {
+        "summary": "Get authenticated user profile and memberships",
+        "tags": ["Authentication"],
+        "responses": {
+          "200": { "description": "Current user profile" }
+        }
+      }
+    },
+    "/projects": {
+      "get": {
+        "summary": "List company projects",
+        "tags": ["Projects"],
+        "responses": { "200": { "description": "List of projects" } }
+      },
+      "post": {
+        "summary": "Create new project",
+        "tags": ["Projects"],
+        "responses": { "201": { "description": "Project created" } }
+      }
+    },
+    "/quotations": {
+      "get": {
+        "summary": "List quotations",
+        "tags": ["Quotations"],
+        "responses": { "200": { "description": "List of quotations" } }
+      },
+      "post": {
+        "summary": "Create quotation with itemized amounts in paise",
+        "tags": ["Quotations"],
+        "responses": { "201": { "description": "Quotation created" } }
+      }
+    },
+    "/quotations/{id}/pdf": {
+      "get": {
+        "summary": "Download quotation as PDF document",
+        "tags": ["Quotations"],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "PDF document stream", "content": { "application/pdf": {} } } }
+      }
+    },
+    "/bills": {
+      "get": {
+        "summary": "List invoices / bills",
+        "tags": ["Finance & Billing"],
+        "responses": { "200": { "description": "List of bills" } }
+      },
+      "post": {
+        "summary": "Issue job-wise or direct cash invoice",
+        "tags": ["Finance & Billing"],
+        "responses": { "201": { "description": "Invoice created" } }
+      }
+    },
+    "/bills/{id}/pdf": {
+      "get": {
+        "summary": "Download invoice as PDF document",
+        "tags": ["Finance & Billing"],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "PDF document stream", "content": { "application/pdf": {} } } }
+      }
+    },
+    "/payments": {
+      "post": {
+        "summary": "Receive payment with Method A or Method B dual allocation",
+        "tags": ["Finance & Billing"],
+        "responses": { "201": { "description": "Payment receipt created" } }
+      }
+    },
+    "/payments/{id}/pdf": {
+      "get": {
+        "summary": "Download payment receipt as PDF document",
+        "tags": ["Finance & Billing"],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "PDF document stream", "content": { "application/pdf": {} } } }
+      }
+    },
+    "/tasks": {
+      "get": {
+        "summary": "List unified tasks (Project or Internal)",
+        "tags": ["Operations & Tasks"],
+        "responses": { "200": { "description": "List of tasks" } }
+      },
+      "post": {
+        "summary": "Create unified task",
+        "tags": ["Operations & Tasks"],
+        "responses": { "201": { "description": "Task created" } }
+      }
+    },
+    "/departments": {
+      "get": {
+        "summary": "List internal office departments",
+        "tags": ["Internal Operations"],
+        "responses": { "200": { "description": "List of departments" } }
+      },
+      "post": {
+        "summary": "Create department",
+        "tags": ["Internal Operations"],
+        "responses": { "201": { "description": "Department created" } }
+      }
+    },
+    "/reports/billing": {
+      "get": {
+        "summary": "Financial billing report",
+        "tags": ["Reports & Analytics"],
+        "responses": { "200": { "description": "Billing report data" } }
+      }
+    },
+    "/reports/tax": {
+      "get": {
+        "summary": "GST & Tax compliance report",
+        "tags": ["Reports & Analytics"],
+        "responses": { "200": { "description": "Tax report data" } }
+      }
+    }
+  }
+}
+
