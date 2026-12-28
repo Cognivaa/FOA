@@ -2,7 +2,7 @@
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "https://YOUR_RENDER_SERVICE.onrender.com/api/$1"
+      "destination": "https://foa-backend-0zop.onrender.com/api/$1"
     },
     {
       "source": "/(.*)",
