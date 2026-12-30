@@ -1,5 +1,6 @@
 const prisma = require('../config/prisma');
 const { unauthorized, forbidden } = require('../utils/response');
+const { getCachedContext } = require('../utils/context-cache');
 
 /**
  * Resolves the active organization from the authenticated user's JWT claims.
@@ -16,16 +17,27 @@ const resolveTenant = async (req, res, next) => {
       return unauthorized(res, 'No active organization context');
     }
 
-    const organization = await prisma.organization.findUnique({
-      where: { id: organizationId },
-      select: {
-        id: true,
-        name: true,
-        slug: true,
-        status: true,
-        organizationSettings: true,
-      },
-    });
+    const cacheKey = `tenant:${organizationId}:${req.user.isPlatformAdmin ? 'admin' : req.user.id}`;
+    const organization = await getCachedContext(cacheKey, () =>
+      prisma.organization.findUnique({
+        where: { id: organizationId },
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          status: true,
+          organizationSettings: true,
+          ...(req.user.isPlatformAdmin
+            ? {}
+            : {
+                memberships: {
+                  where: { userId: req.user.id },
+                  take: 1,
+                },
+              }),
+        },
+      })
+    );
 
     if (!organization) {
       return unauthorized(res, 'Organization not found');
@@ -37,15 +49,7 @@ const resolveTenant = async (req, res, next) => {
 
     // Verify user belongs to this organization (unless platform admin)
     if (!req.user.isPlatformAdmin) {
-      const membership = await prisma.membership.findUnique({
-        where: {
-          organizationId_userId: {
-            organizationId,
-            userId: req.user.id,
-          },
-        },
-      });
-
+      const membership = organization.memberships?.[0];
       if (!membership || membership.status !== 'ACTIVE') {
         return forbidden(res, 'You do not belong to this organization or your membership is inactive');
       }

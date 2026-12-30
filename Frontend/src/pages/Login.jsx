@@ -1,21 +1,44 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { Lock, Mail, AlertCircle, ArrowRight } from 'lucide-react';
+import { wakeBackend } from '../api/client';
+import { Lock, Mail, AlertCircle, ArrowRight, Loader2 } from 'lucide-react';
 
 export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [wakingServer, setWakingServer] = useState(false);
 
   const { login } = useAuth();
   const navigate = useNavigate();
+
+  // Pre-warm sleeping backend immediately while the user types credentials
+  useEffect(() => {
+    let active = true;
+    const slowTimer = setTimeout(() => {
+      if (active) setWakingServer(true);
+    }, 2500);
+
+    wakeBackend()
+      .catch(() => {})
+      .finally(() => {
+        clearTimeout(slowTimer);
+        if (active) setWakingServer(false);
+      });
+
+    return () => {
+      active = false;
+      clearTimeout(slowTimer);
+    };
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setLoading(true);
+    const slowTimer = setTimeout(() => setWakingServer(true), 2500);
 
     try {
       await login(email, password);
@@ -23,6 +46,8 @@ export default function Login() {
     } catch (err) {
       setError(err.message || 'Invalid email or password');
     } finally {
+      clearTimeout(slowTimer);
+      setWakingServer(false);
       setLoading(false);
     }
   };
@@ -42,6 +67,13 @@ export default function Login() {
             Multi-Tenant SaaS ERP Platform
           </p>
         </div>
+
+        {wakingServer && (
+          <div className="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-lg flex items-center gap-2 text-xs text-amber-800">
+            <Loader2 className="w-4 h-4 flex-shrink-0 text-amber-600 animate-spin" />
+            <span>Waking up server (free-tier cold start can take 20–30s)...</span>
+          </div>
+        )}
 
         {error && (
           <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg flex items-center gap-2 text-xs text-red-700">

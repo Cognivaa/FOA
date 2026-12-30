@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { apiRequest } from '../api/client';
+import { API_BASE, apiRequest } from '../api/client';
 import {
   Receipt,
   Plus,
@@ -192,7 +192,7 @@ export default function Bills() {
       const token = localStorage.getItem('foa_access_token');
       const formData = new FormData();
       formData.append('template', file);
-      const res = await fetch(`/api/v1/companies/${activeCompany?.id}/bill-template`, {
+      const res = await fetch(`${API_BASE}/companies/${activeCompany?.id}/bill-template`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`,
@@ -229,7 +229,7 @@ export default function Bills() {
   const handleDownloadSampleTemplate = async () => {
     try {
       const token = localStorage.getItem('foa_access_token');
-      const res = await fetch('/api/v1/companies/bill-template/sample', {
+      const res = await fetch(`${API_BASE}/companies/bill-template/sample`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) throw new Error('Failed to download starter invoice template');
@@ -248,7 +248,7 @@ export default function Bills() {
   const handlePreviewInvoiceTemplate = async () => {
     try {
       const token = localStorage.getItem('foa_access_token');
-      const res = await fetch(`/api/v1/companies/${activeCompany?.id}/bill-template/preview`, {
+      const res = await fetch(`${API_BASE}/companies/${activeCompany?.id}/bill-template/preview`, {
         headers: {
           Authorization: `Bearer ${token}`,
           'x-company-id': activeCompany?.id,
@@ -503,7 +503,7 @@ export default function Bills() {
     try {
       const token = localStorage.getItem('foa_access_token');
       const companyId = localStorage.getItem('foa_active_company_id');
-      const res = await fetch(`/api/v1/bills/${bill.id}/pdf`, {
+      const res = await fetch(`${API_BASE}/bills/${bill.id}/pdf`, {
         headers: {
           Authorization: `Bearer ${token}`,
           'x-company-id': companyId,
@@ -526,7 +526,7 @@ export default function Bills() {
     try {
       const token = localStorage.getItem('foa_access_token');
       const companyId = localStorage.getItem('foa_active_company_id');
-      const res = await fetch(`/api/v1/bills/${bill.id}/docx`, {
+      const res = await fetch(`${API_BASE}/bills/${bill.id}/docx`, {
         headers: {
           Authorization: `Bearer ${token}`,
           'x-company-id': companyId,

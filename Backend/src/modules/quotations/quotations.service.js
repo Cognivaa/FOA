@@ -1,6 +1,10 @@
 const prisma = require('../../config/prisma');
 const { generateNumber } = require('../../utils/counter');
 const { toPaise, calculateTax, serializeBigInt } = require('../../utils/money');
+const {
+  normalizeQuotationWriteData,
+  extractQuotationMetadata,
+} = require('../../utils/quotation-meta');
 
 /**
  * Calculates item totals and aggregates for a quotation
@@ -72,6 +76,8 @@ const createQuotation = async (organizationId, userId, data) => {
   const { items, subtotal, discountTotal, taxTotal, grandTotal } =
     calculateQuotationTotals(data.items);
 
+  const structuredFields = normalizeQuotationWriteData(data);
+
   const quotation = await prisma.quotation.create({
     data: {
       organizationId,
@@ -79,7 +85,7 @@ const createQuotation = async (organizationId, userId, data) => {
       quotationNumber,
       clientId: data.clientId,
       projectName: data.projectName || data.title,
-      description: data.description,
+      ...structuredFields,
       quotationDate: data.quotationDate ? new Date(data.quotationDate) : new Date(),
       validUntil: data.validUntil ? new Date(data.validUntil) : null,
       termsAndConditions: data.termsAndConditions,
@@ -103,14 +109,20 @@ const createQuotation = async (organizationId, userId, data) => {
   return serializeBigInt(quotation);
 };
 
-const listQuotations = async (organizationId, { companyId, skip, take, status, search }) => {
+const listQuotations = async (
+  organizationId,
+  { companyId, skip, take, status, quotationType, search }
+) => {
   const where = { organizationId };
   if (companyId) where.companyId = companyId;
   if (status) where.status = status;
+  if (quotationType) where.quotationType = String(quotationType).toUpperCase();
   if (search) {
     where.OR = [
       { quotationNumber: { contains: search, mode: 'insensitive' } },
       { projectName: { contains: search, mode: 'insensitive' } },
+      { tenderNumber: { contains: search, mode: 'insensitive' } },
+      { tenderDepartment: { contains: search, mode: 'insensitive' } },
     ];
   }
 
@@ -170,12 +182,11 @@ const updateQuotation = async (organizationId, quotationId, data) => {
   }
 
   return prisma.$transaction(async (tx) => {
-    const updateData = {};
-    if (data.projectName) updateData.projectName = data.projectName;
-    if (data.description) updateData.description = data.description;
+    const updateData = normalizeQuotationWriteData(data, { isUpdate: true });
+    if (data.projectName !== undefined) updateData.projectName = data.projectName;
     if (data.quotationDate) updateData.quotationDate = new Date(data.quotationDate);
     if (data.validUntil) updateData.validUntil = new Date(data.validUntil);
-    if (data.termsAndConditions) updateData.termsAndConditions = data.termsAndConditions;
+    if (data.termsAndConditions !== undefined) updateData.termsAndConditions = data.termsAndConditions;
     if (data.clientId) updateData.clientId = data.clientId;
 
     if (data.items) {
@@ -363,6 +374,8 @@ const convertToProject = async (organizationId, quotationId, projectData) => {
 
   const company = quotation.company;
   const prefix = company.settings?.projectPrefix || 'PRJ';
+  const meta = extractQuotationMetadata(quotation);
+  const projectDescription = meta.cleanDescription || meta.docMeta?.scopeOfWork || null;
 
   return prisma.$transaction(async (tx) => {
     // Generate project number
@@ -377,7 +390,7 @@ const convertToProject = async (organizationId, quotationId, projectData) => {
         sourceType: 'QUOTATION',
         sourceId: quotation.id,
         clientId: quotation.clientId,
-        description: quotation.description,
+        description: projectDescription,
         startDate: projectData.startDate ? new Date(projectData.startDate) : null,
         endDate: projectData.endDate ? new Date(projectData.endDate) : null,
         contractAmount: quotation.grandTotal,
@@ -415,7 +428,7 @@ const convertToProject = async (organizationId, quotationId, projectData) => {
           projectId: project.id,
           jobNumber,
           jobName: `${project.projectName} - Job 1`,
-          description: quotation.description || `Primary execution job for ${project.projectName}`,
+          description: projectDescription || `Primary execution job for ${project.projectName}`,
           estimatedCost: quotation.grandTotal,
           startDate: project.startDate,
           dueDate: project.endDate,

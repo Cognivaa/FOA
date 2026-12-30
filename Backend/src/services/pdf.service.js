@@ -1,4 +1,5 @@
 const PDFDocument = require('pdfkit');
+const { extractQuotationMetadata } = require('../utils/quotation-meta');
 
 /**
  * Format paise to Indian Rupees formatted string
@@ -210,25 +211,22 @@ const generateBillPDF = (bill, templateAssets = null) => {
 const generateQuotationPDF = (quotation, templateAssets = null) => {
   return new Promise((resolve, reject) => {
     try {
-      const doc = new PDFDocument({ margin: 40, size: 'A4' });
+      const doc = new PDFDocument({ margin: 40, size: 'A4', bufferPages: true });
       const buffers = [];
       doc.on('data', (buffer) => buffers.push(buffer));
       doc.on('end', () => resolve(Buffer.concat(buffers)));
 
-      // Check for structured quotation document metadata
-      let docMeta = null;
-      if (quotation.description && quotation.description.startsWith('[QUOTATION_DOC:')) {
-        const match = quotation.description.match(/^\[QUOTATION_DOC:(.*?)\]\n?([\s\S]*)$/);
-        if (match) {
-          try {
-            docMeta = JSON.parse(match[1]);
-          } catch {}
-        }
-      }
+      // Read structured quotation document metadata (DB columns with legacy description fallback)
+      const extracted = extractQuotationMetadata(quotation);
+      const docMeta = extracted.docMeta;
 
       if (docMeta) {
-        // MULTI-PAGE STRUCTURED QUOTATION DOCUMENT
-        const totalPages = 3 + (docMeta.additionalPages?.length || 0);
+        // MULTI-PAGE STRUCTURED QUOTATION DOCUMENT (with automatic A4 page-break pagination)
+        const PAGE_MAX_Y = 730;
+        const additionalPages = Array.isArray(docMeta.additionalPages) ? docMeta.additionalPages : [];
+        const afterPage1 = additionalPages.filter((p) => p.placement === 'AFTER_PAGE_1');
+        const afterPage2 = additionalPages.filter((p) => p.placement === 'AFTER_PAGE_2');
+        const endPages = additionalPages.filter((p) => !p.placement || p.placement === 'END');
 
         function drawPageHeader() {
           if (templateAssets && templateAssets.headerBuffer) {
@@ -246,20 +244,75 @@ const generateQuotationPDF = (quotation, templateAssets = null) => {
           return 65;
         }
 
-        function drawPageFooter(pageNum) {
+        function drawPageFooter(pageNum, totalCount) {
           if (templateAssets && templateAssets.footerBuffer) {
             try {
               doc.image(templateAssets.footerBuffer, 40, 755, { width: 515 });
             } catch {}
           }
           doc.fillColor('#94a3b8').fontSize(8).font('Helvetica')
-            .text(`Page ${pageNum} of ${totalPages}`, 40, 792, { align: 'center', width: 515 });
+            .text(`Page ${pageNum} of ${totalCount}`, 40, 792, { align: 'center', width: 515 });
         }
+
+        let y = drawPageHeader();
+
+        const ensureSpace = (neededHeight) => {
+          if (y + neededHeight > PAGE_MAX_Y) {
+            doc.addPage();
+            y = drawPageHeader();
+          }
+        };
+
+        const drawRichTextWithBreaks = (text, fontSize = 8, lineGap = 2) => {
+          if (!text) return;
+          const paragraphs = String(text).split('\n');
+          doc.font('Helvetica').fontSize(fontSize).fillColor('#334155');
+          for (const para of paragraphs) {
+            const lineHeight = Math.max(12, doc.heightOfString(para || ' ', { width: 515, lineGap }));
+            ensureSpace(lineHeight + 2);
+            doc.font('Helvetica').fontSize(fontSize).fillColor('#334155')
+              .text(para || ' ', 40, y, { width: 515, lineGap });
+            y = doc.y + 2;
+          }
+        };
+
+        const drawSectionsList = (sections, gapAfter = 12) => {
+          if (!Array.isArray(sections)) return;
+          sections.forEach((sec) => {
+            if (!sec.header && !sec.content) return;
+            if (sec.header) {
+              ensureSpace(32);
+              doc.font('Helvetica-Bold').fontSize(9.5).fillColor('#0f172a').text(sec.header, 40, y, { width: 515 });
+              y = doc.y + 4;
+            }
+            if (sec.content) {
+              drawRichTextWithBreaks(sec.content, 8, 2);
+              y += gapAfter - 2;
+            }
+          });
+        };
+
+        const renderAdditionalPages = (pages) => {
+          pages.forEach((ap, aIdx) => {
+            doc.addPage();
+            y = drawPageHeader();
+            if (ap.title) {
+              doc.font('Helvetica-Bold').fontSize(11).fillColor('#0f172a')
+                .text(ap.title || `Annexure ${aIdx + 1}`, 40, y, { width: 515 });
+              y = doc.y + 10;
+            }
+            if (Array.isArray(ap.sections) && ap.sections.length > 0) {
+              drawSectionsList(ap.sections, 12);
+            }
+            if (ap.content) {
+              drawRichTextWithBreaks(ap.content, 8.5, 3);
+            }
+          });
+        };
 
         // ==========================================
         // PAGE 1: Proposal Letter & Scope of Work
         // ==========================================
-        let y = drawPageHeader();
 
         // Ref No & Date
         doc.fillColor('#0f172a').fontSize(9).font('Helvetica-Bold')
@@ -305,30 +358,18 @@ const generateQuotationPDF = (quotation, templateAssets = null) => {
           y = doc.y + 12;
         }
 
-        // Dynamic Text Box Sections on Page 1 (with editable headers)
+        // Dynamic Text Box Sections on Page 1 (with editable headers & automatic page break)
         if (Array.isArray(docMeta.page1Sections) && docMeta.page1Sections.length > 0) {
-          docMeta.page1Sections.forEach((sec) => {
-            if (sec.header || sec.content) {
-              if (sec.header) {
-                doc.font('Helvetica-Bold').fontSize(9.5).fillColor('#0f172a').text(sec.header, 40, y);
-                y += 14;
-              }
-              if (sec.content) {
-                doc.font('Helvetica').fontSize(8).fillColor('#334155')
-                  .text(sec.content, 40, y, { width: 515, lineGap: 2 });
-                y = doc.y + 12;
-              }
-            }
-          });
+          drawSectionsList(docMeta.page1Sections, 12);
         } else if (docMeta.scopeOfWork) {
+          ensureSpace(32);
           doc.font('Helvetica-Bold').fontSize(9.5).fillColor('#0f172a').text('Scope of Work: ', 40, y);
-          y += 14;
-          doc.font('Helvetica').fontSize(8).fillColor('#334155')
-            .text(docMeta.scopeOfWork, 40, y, { width: 515, lineGap: 2 });
-          y = doc.y + 12;
+          y = doc.y + 4;
+          drawRichTextWithBreaks(docMeta.scopeOfWork, 8, 2);
+          y += 10;
         }
 
-        drawPageFooter(1);
+        renderAdditionalPages(afterPage1);
 
         // ==========================================
         // PAGE 2: Schedule of Rates (BOQ Table)
@@ -336,26 +377,34 @@ const generateQuotationPDF = (quotation, templateAssets = null) => {
         doc.addPage();
         y = drawPageHeader();
 
+        const drawBoqTableHeader = () => {
+          doc.rect(40, y, 515, 20).fill('#1e3a8a');
+          doc.fillColor('#ffffff').fontSize(8).font('Helvetica-Bold')
+            .text('Item', 42, y + 5, { width: 30, align: 'center' })
+            .text('Description of Item', 76, y + 5, { width: 235 })
+            .text('Unit', 315, y + 5, { width: 35, align: 'center' })
+            .text('Qty', 352, y + 5, { width: 35, align: 'center' })
+            .text('Rate (Rs.)', 390, y + 5, { width: 60, align: 'right' })
+            .text('Amount (Rs.)', 455, y + 5, { width: 95, align: 'right' });
+          y += 20;
+        };
+
         doc.font('Helvetica-Bold').fontSize(11).fillColor('#0f172a')
           .text('Schedule of Rates:', 40, y);
         y += 18;
-
-        // Table Header
-        doc.rect(40, y, 515, 20).fill('#1e3a8a');
-        doc.fillColor('#ffffff').fontSize(8).font('Helvetica-Bold')
-          .text('Item', 42, y + 5, { width: 30, align: 'center' })
-          .text('Description of Item', 76, y + 5, { width: 235 })
-          .text('Unit', 315, y + 5, { width: 35, align: 'center' })
-          .text('Qty', 352, y + 5, { width: 35, align: 'center' })
-          .text('Rate (Rs.)', 390, y + 5, { width: 60, align: 'right' })
-          .text('Amount (Rs.)', 455, y + 5, { width: 95, align: 'right' });
-        y += 20;
+        drawBoqTableHeader();
 
         // Table Rows
         const items = quotation.items || [];
         items.forEach((item, index) => {
           const rowBg = index % 2 === 0 ? '#ffffff' : '#f8fafc';
-          const descHeight = Math.max(18, doc.heightOfString(item.description || '-', { width: 235, fontSize: 7.5 }) + 6);
+          doc.font('Helvetica').fontSize(7.5);
+          const descHeight = Math.max(18, doc.heightOfString(item.description || '-', { width: 235 }) + 6);
+          if (y + descHeight > PAGE_MAX_Y) {
+            doc.addPage();
+            y = drawPageHeader();
+            drawBoqTableHeader();
+          }
           doc.rect(40, y, 515, descHeight).fill(rowBg);
           doc.strokeColor('#e2e8f0').rect(40, y, 515, descHeight).stroke();
 
@@ -372,6 +421,8 @@ const generateQuotationPDF = (quotation, templateAssets = null) => {
 
           y += descHeight;
         });
+
+        ensureSpace(64);
 
         // Summary Rows
         const subtotalStr = formatRupees(quotation.subtotal);
@@ -404,22 +455,10 @@ const generateQuotationPDF = (quotation, templateAssets = null) => {
 
         // Dynamic Text Box Sections on Page 2 (Notes, etc.)
         if (Array.isArray(docMeta.page2Sections) && docMeta.page2Sections.length > 0) {
-          docMeta.page2Sections.forEach((sec) => {
-            if (sec.header || sec.content) {
-              if (sec.header) {
-                doc.font('Helvetica-Bold').fontSize(9.5).fillColor('#0f172a').text(sec.header, 40, y);
-                y += 14;
-              }
-              if (sec.content) {
-                doc.font('Helvetica').fontSize(8).fillColor('#334155')
-                  .text(sec.content, 40, y, { width: 515, lineGap: 2 });
-                y = doc.y + 12;
-              }
-            }
-          });
+          drawSectionsList(docMeta.page2Sections, 12);
         }
 
-        drawPageFooter(2);
+        renderAdditionalPages(afterPage2);
 
         // ==========================================
         // PAGE 3: Conditions, Payment Terms & Signatures
@@ -429,39 +468,28 @@ const generateQuotationPDF = (quotation, templateAssets = null) => {
 
         // Dynamic Text Box Sections on Page 3 (with custom editable headers)
         if (Array.isArray(docMeta.page3Sections) && docMeta.page3Sections.length > 0) {
-          docMeta.page3Sections.forEach((sec) => {
-            if (sec.header || sec.content) {
-              if (sec.header) {
-                doc.font('Helvetica-Bold').fontSize(9.5).fillColor('#0f172a').text(sec.header, 40, y);
-                y += 14;
-              }
-              if (sec.content) {
-                doc.font('Helvetica').fontSize(8).fillColor('#334155')
-                  .text(sec.content, 40, y, { width: 515, lineGap: 2 });
-                y = doc.y + 14;
-              }
-            }
-          });
+          drawSectionsList(docMeta.page3Sections, 14);
         } else {
           // Conditions fallback
           if (docMeta.conditions) {
+            ensureSpace(32);
             doc.font('Helvetica-Bold').fontSize(9.5).fillColor('#0f172a').text('Conditions:', 40, y);
-            y += 14;
-            doc.font('Helvetica').fontSize(8).fillColor('#334155')
-              .text(docMeta.conditions, 40, y, { width: 515, lineGap: 2 });
-            y = doc.y + 14;
+            y = doc.y + 4;
+            drawRichTextWithBreaks(docMeta.conditions, 8, 2);
+            y += 12;
           }
 
           // Terms of Payment fallback
           if (docMeta.paymentTerms) {
+            ensureSpace(32);
             doc.font('Helvetica-Bold').fontSize(9.5).fillColor('#0f172a').text('Terms of Payment:-', 40, y);
-            y += 14;
-            doc.font('Helvetica').fontSize(8).fillColor('#334155')
-              .text(docMeta.paymentTerms, 40, y, { width: 515, lineGap: 2 });
-            y = doc.y + 14;
+            y = doc.y + 4;
+            drawRichTextWithBreaks(docMeta.paymentTerms, 8, 2);
+            y += 12;
           }
         }
 
+        ensureSpace(120);
         // Time of Completion
         if (docMeta.timeOfCompletion) {
           doc.font('Helvetica-Bold').fontSize(9).fillColor('#0f172a')
@@ -493,52 +521,29 @@ const generateQuotationPDF = (quotation, templateAssets = null) => {
           y += 12;
         }
 
-        drawPageFooter(3);
-
         // ==========================================
         // ADDITIONAL PAGES (+ Add Page)
         // ==========================================
-        if (Array.isArray(docMeta.additionalPages)) {
-          docMeta.additionalPages.forEach((ap, aIdx) => {
-            doc.addPage();
-            let apY = drawPageHeader();
-            doc.font('Helvetica-Bold').fontSize(11).fillColor('#0f172a')
-              .text(ap.title || `Annexure ${aIdx + 1}`, 40, apY);
-            apY += 18;
-            doc.font('Helvetica').fontSize(8.5).fillColor('#334155')
-              .text(ap.content || '', 40, apY, { width: 515, lineGap: 3 });
-            drawPageFooter(4 + aIdx);
-          });
+        renderAdditionalPages(endPages);
+
+        // Stamp accurate footer on every buffered page
+        const pageRange = doc.bufferedPageRange();
+        for (let i = 0; i < pageRange.count; i++) {
+          doc.switchToPage(i);
+          drawPageFooter(i + 1, pageRange.count);
         }
 
         doc.end();
         return;
       }
 
-      // Parse tendering metadata if any (for standard layout)
-      let isTender = false;
-      let tenderNo = '';
-      let tenderDept = '';
-      let tenderDeadline = '';
-      let tenderEmd = '';
-      let cleanDesc = quotation.description || '';
-
-      if (cleanDesc.startsWith('[TENDER_META:')) {
-        const match = cleanDesc.match(/^\[TENDER_META:(.*?)\]\n?([\s\S]*)$/);
-        if (match) {
-          try {
-            const meta = JSON.parse(match[1]);
-            isTender = true;
-            tenderNo = meta.tenderNo || '';
-            tenderDept = meta.dept || '';
-            tenderDeadline = meta.deadline || '';
-            tenderEmd = meta.emd || '';
-            cleanDesc = match[2] || '';
-          } catch {}
-        }
-      } else if (cleanDesc.includes('[TENDER:')) {
-        isTender = true;
-      }
+      // Structured tendering metadata (for standard layout)
+      const isTender = extracted.isTender;
+      const tenderNo = extracted.tenderNumber;
+      const tenderDept = extracted.tenderDepartment;
+      const tenderDeadline = extracted.tenderSubmissionDeadline;
+      const tenderEmd = extracted.tenderEmdAmount;
+      const cleanDesc = extracted.cleanDescription;
 
       let y = 30;
 
@@ -930,9 +935,11 @@ const generateHrLetterPDF = (record, kind = 'OFFER', templateAssets = null) => {
       const boxBorder = isOffer ? '#cbd5e1' : '#bbf7d0';
       const docMeta = record.documentData && typeof record.documentData === 'object' ? record.documentData : {};
       const additionalPages = Array.isArray(docMeta.additionalPages) ? docMeta.additionalPages : [];
-      const totalPages = 2 + additionalPages.length;
+      const afterPage1 = additionalPages.filter((p) => p.placement === 'AFTER_PAGE_1');
+      const endPages = additionalPages.filter((p) => !p.placement || p.placement === 'END');
+      const PAGE_MAX_Y = 725;
 
-      const doc = new PDFDocument({ margin: 45, size: 'A4' });
+      const doc = new PDFDocument({ margin: 45, size: 'A4', bufferPages: true });
       const buffers = [];
       doc.on('data', (buffer) => buffers.push(buffer));
       doc.on('end', () => resolve(Buffer.concat(buffers)));
@@ -974,7 +981,7 @@ const generateHrLetterPDF = (record, kind = 'OFFER', templateAssets = null) => {
         return 108;
       };
 
-      const drawFooter = (pageNum) => {
+      const drawFooter = (pageNum, totalCount) => {
         if (templateAssets && templateAssets.footerBuffer) {
           try {
             doc.image(templateAssets.footerBuffer, 40, 745, { width: 515 });
@@ -983,7 +990,7 @@ const generateHrLetterPDF = (record, kind = 'OFFER', templateAssets = null) => {
           }
         }
         doc.fillColor('#94a3b8').fontSize(7.5).font('Helvetica')
-          .text(`Page ${pageNum} of ${totalPages}`, 45, 795, { align: 'center', width: 505 });
+          .text(`Page ${pageNum} of ${totalCount}`, 45, 795, { align: 'center', width: 505 });
       };
 
       const recipientName = isOffer ? record.candidateName : record.employeeName;
@@ -1066,18 +1073,62 @@ const generateHrLetterPDF = (record, kind = 'OFFER', templateAssets = null) => {
           ? [{ header: 'Terms & Conditions:', content: record.termsAndConditions }]
           : [];
 
-      page1Sections.forEach((sec) => {
-        if (sec.header) {
-          doc.fillColor('#0f172a').fontSize(9.5).font('Helvetica-Bold').text(sec.header, 45, y);
-          y += 14;
+      const ensureHrSpace = (needed) => {
+        if (y + needed > PAGE_MAX_Y) {
+          doc.addPage();
+          y = drawHeader();
         }
-        if (sec.content) {
-          doc.fillColor('#334155').fontSize(8.5).font('Helvetica').text(sec.content, 45, y, { width: 505, lineGap: 2 });
-          y = doc.y + 12;
-        }
-      });
+      };
 
-      drawFooter(1);
+      const drawHrTextWithBreaks = (text) => {
+        if (!text) return;
+        const paragraphs = String(text).split('\n');
+        doc.fillColor('#334155').fontSize(8.5).font('Helvetica');
+        for (const para of paragraphs) {
+          const h = Math.max(12, doc.heightOfString(para || ' ', { width: 505, lineGap: 2 }));
+          ensureHrSpace(h + 2);
+          doc.fillColor('#334155').fontSize(8.5).font('Helvetica')
+            .text(para || ' ', 45, y, { width: 505, lineGap: 2 });
+          y = doc.y + 2;
+        }
+      };
+
+      const drawHrSections = (sections) => {
+        if (!Array.isArray(sections)) return;
+        sections.forEach((sec) => {
+          if (!sec.header && !sec.content) return;
+          if (sec.header) {
+            ensureHrSpace(32);
+            doc.fillColor('#0f172a').fontSize(9.5).font('Helvetica-Bold').text(sec.header, 45, y, { width: 505 });
+            y = doc.y + 4;
+          }
+          if (sec.content) {
+            drawHrTextWithBreaks(sec.content);
+            y += 10;
+          }
+        });
+      };
+
+      const renderHrAdditionalPages = (pages) => {
+        pages.forEach((p) => {
+          doc.addPage();
+          y = drawHeader();
+          if (p.title) {
+            doc.fillColor(accent).fontSize(11).font('Helvetica-Bold').text(p.title, 45, y, { width: 505 });
+            y = doc.y + 10;
+          }
+          if (Array.isArray(p.sections) && p.sections.length > 0) {
+            drawHrSections(p.sections);
+          }
+          if (p.content) {
+            drawHrTextWithBreaks(p.content);
+          }
+        });
+      };
+
+      drawHrSections(page1Sections);
+
+      renderHrAdditionalPages(afterPage1);
 
       // ==================== PAGE 2: COMPENSATION & TERMS ====================
       doc.addPage();
@@ -1119,18 +1170,10 @@ const generateHrLetterPDF = (record, kind = 'OFFER', templateAssets = null) => {
       y += 32;
 
       const page2Sections = Array.isArray(docMeta.page2Sections) ? docMeta.page2Sections : [];
-      page2Sections.forEach((sec) => {
-        if (sec.header) {
-          doc.fillColor('#0f172a').fontSize(9.5).font('Helvetica-Bold').text(sec.header, 45, y);
-          y += 14;
-        }
-        if (sec.content) {
-          doc.fillColor('#334155').fontSize(8.5).font('Helvetica').text(sec.content, 45, y, { width: 505, lineGap: 2 });
-          y = doc.y + 12;
-        }
-      });
+      drawHrSections(page2Sections);
 
       if (!isOffer) {
+        ensureHrSpace(56);
         doc.rect(45, y, 505, 44).fill('#eff6ff');
         doc.strokeColor('#bfdbfe').rect(45, y, 505, 44).stroke();
         doc.fillColor('#1e40af').fontSize(8.5).font('Helvetica-Bold')
@@ -1146,10 +1189,12 @@ const generateHrLetterPDF = (record, kind = 'OFFER', templateAssets = null) => {
       }
 
       if (docMeta.closingText) {
+        ensureHrSpace(30);
         doc.fillColor('#334155').fontSize(8.5).font('Helvetica-Oblique').text(docMeta.closingText, 45, y, { width: 505 });
         y = doc.y + 20;
       }
 
+      ensureHrSpace(80);
       const sigY = Math.max(y + 20, 620);
       doc.fillColor('#0f172a').fontSize(9).font('Helvetica-Bold')
         .text(docMeta.signatoryCompany || `For ${companyName}`, 45, sigY)
@@ -1163,21 +1208,14 @@ const generateHrLetterPDF = (record, kind = 'OFFER', templateAssets = null) => {
         doc.text(docMeta.signatoryDesignation, 45, sigY + 59);
       }
 
-      drawFooter(2);
-
       // ==================== ADDITIONAL PAGES ====================
-      additionalPages.forEach((p, idx) => {
-        doc.addPage();
-        let py = drawHeader();
-        if (p.title) {
-          doc.fillColor(accent).fontSize(11).font('Helvetica-Bold').text(p.title, 45, py);
-          py += 18;
-        }
-        if (p.content) {
-          doc.fillColor('#334155').fontSize(8.5).font('Helvetica').text(p.content, 45, py, { width: 505, lineGap: 2 });
-        }
-        drawFooter(3 + idx);
-      });
+      renderHrAdditionalPages(endPages);
+
+      const hrRange = doc.bufferedPageRange();
+      for (let i = 0; i < hrRange.count; i++) {
+        doc.switchToPage(i);
+        drawFooter(i + 1, hrRange.count);
+      }
 
       doc.end();
     } catch (err) {

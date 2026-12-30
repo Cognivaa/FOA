@@ -3,6 +3,7 @@ require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
+const compression = require('compression');
 const morgan = require('morgan');
 
 const config = require('./config');
@@ -16,9 +17,19 @@ const app = express();
 // Security & Parsing Middleware
 // ============================================================
 app.use(helmet());
+app.use(compression());
+const allowedOrigins = String(config.cors.frontendUrl || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
 app.use(
   cors({
-    origin: config.cors.frontendUrl,
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.length === 0 || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error('Not allowed by CORS'));
+    },
     credentials: true,
   })
 );
@@ -95,8 +106,6 @@ process.on('SIGTERM', async () => {
 if (require.main === module) {
   start();
 }
-
-module.exports = app;
 
 module.exports = app;
 

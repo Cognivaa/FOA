@@ -8,14 +8,37 @@ import {
 
 const AuthContext = createContext(null);
 
-export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(null);
-  const [organization, setOrganization] = useState(null);
-  const [activeCompany, setActiveCompany] = useState(null);
-  const [authorizedCompanies, setAuthorizedCompanies] = useState([]);
-  const [loading, setLoading] = useState(true);
+const SESSION_CACHE_KEY = 'foa_session_cache';
 
-  // Initialize auth state from local storage and backend
+const readSessionCache = () => {
+  try {
+    const raw = localStorage.getItem(SESSION_CACHE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeSessionCache = (payload) => {
+  try {
+    localStorage.setItem(SESSION_CACHE_KEY, JSON.stringify(payload));
+  } catch {
+    // ignore storage quota errors
+  }
+};
+
+export const AuthProvider = ({ children }) => {
+  const initialTokens = getStoredTokens();
+  const cachedSession = initialTokens.accessToken ? readSessionCache() : null;
+
+  const [user, setUser] = useState(cachedSession?.user || null);
+  const [organization, setOrganization] = useState(cachedSession?.organization || null);
+  const [activeCompany, setActiveCompany] = useState(cachedSession?.activeCompany || null);
+  const [authorizedCompanies, setAuthorizedCompanies] = useState(cachedSession?.authorizedCompanies || []);
+  // If we already have a cached session snapshot + token, render UI immediately and revalidate in background
+  const [loading, setLoading] = useState(Boolean(initialTokens.accessToken && !cachedSession?.user));
+
+  // Initialize / revalidate auth state from backend
   useEffect(() => {
     const initAuth = async () => {
       const { accessToken } = getStoredTokens();
@@ -31,25 +54,35 @@ export const AuthProvider = ({ children }) => {
           apiRequest('/organizations/current').catch(() => ({ data: null })),
         ]);
 
-        setUser(meRes.data);
+        const nextUser = meRes.data;
         const companies = companiesRes.data?.map((a) => a.company) || [];
-        setAuthorizedCompanies(companies);
-
-        if (orgRes?.data) {
-          setOrganization(orgRes.data);
-        }
+        const nextOrg = orgRes?.data || null;
 
         const storedCompanyId = localStorage.getItem('foa_active_company_id');
         const selected =
           companies.find((c) => c.id === storedCompanyId) || companies[0] || null;
 
+        setUser(nextUser);
+        setAuthorizedCompanies(companies);
+        if (nextOrg) setOrganization(nextOrg);
         setActiveCompany(selected);
         if (selected) {
           localStorage.setItem('foa_active_company_id', selected.id);
         }
+
+        writeSessionCache({
+          user: nextUser,
+          organization: nextOrg,
+          activeCompany: selected,
+          authorizedCompanies: companies,
+        });
       } catch (err) {
         console.error('Failed to restore session:', err);
         clearStoredTokens();
+        setUser(null);
+        setOrganization(null);
+        setActiveCompany(null);
+        setAuthorizedCompanies([]);
       } finally {
         setLoading(false);
       }
@@ -88,6 +121,13 @@ export const AuthProvider = ({ children }) => {
     setActiveCompany(active);
     if (active) localStorage.setItem('foa_active_company_id', active.id);
 
+    writeSessionCache({
+      user: res.data.user,
+      organization: orgRes?.data || null,
+      activeCompany: active,
+      authorizedCompanies: companies,
+    });
+
     return res.data;
   };
 
@@ -108,6 +148,13 @@ export const AuthProvider = ({ children }) => {
     setOrganization(res.data.organization);
     setActiveCompany(res.data.company);
     setAuthorizedCompanies([res.data.company]);
+
+    writeSessionCache({
+      user: res.data.user,
+      organization: res.data.organization,
+      activeCompany: res.data.company,
+      authorizedCompanies: [res.data.company],
+    });
 
     return res.data;
   };
@@ -151,6 +198,10 @@ export const AuthProvider = ({ children }) => {
     });
 
     setActiveCompany(res.data.company);
+    const currentCache = readSessionCache();
+    if (currentCache) {
+      writeSessionCache({ ...currentCache, activeCompany: res.data.company });
+    }
     window.location.reload(); // Reload context for clean active company state
   };
 

@@ -2,6 +2,11 @@ const express = require('express');
 const router = express.Router();
 const prisma = require('../config/prisma');
 
+// Lightweight liveness check (no DB query) for pre-warm & keep-alive pings
+router.get('/health', (req, res) =>
+  res.json({ status: 'ok', timestamp: new Date().toISOString() })
+);
+
 // Database health check
 router.get('/health/database', async (req, res) => {
   try {

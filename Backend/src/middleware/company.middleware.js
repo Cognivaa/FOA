@@ -1,5 +1,6 @@
 const prisma = require('../config/prisma');
 const { forbidden } = require('../utils/response');
+const { getCachedContext } = require('../utils/context-cache');
 
 /**
  * Resolves and validates the active company context.
@@ -24,30 +25,33 @@ const resolveCompany = async (req, res, next) => {
       return forbidden(res, 'No active company context');
     }
 
-    // Verify the user is assigned to this company within this org
-    const assignment = await prisma.userCompanyAssignment.findUnique({
-      where: {
-        organizationId_companyId_userId: {
-          organizationId,
-          companyId,
-          userId,
-        },
-      },
-      select: {
-        id: true,
-        status: true,
-        roleIds: true,
-        company: {
+    // Verify the user is assigned to this company within this org (without loading large base64 template settings)
+    const assignment = await getCachedContext(
+      `company:${organizationId}:${companyId}:${userId}`,
+      () =>
+        prisma.userCompanyAssignment.findUnique({
+          where: {
+            organizationId_companyId_userId: {
+              organizationId,
+              companyId,
+              userId,
+            },
+          },
           select: {
             id: true,
-            companyName: true,
-            companyCode: true,
             status: true,
-            settings: true,
+            roleIds: true,
+            company: {
+              select: {
+                id: true,
+                companyName: true,
+                companyCode: true,
+                status: true,
+              },
+            },
           },
-        },
-      },
-    });
+        })
+    );
 
     if (!assignment || assignment.status !== 'ACTIVE') {
       return forbidden(res, 'You do not have access to this company');

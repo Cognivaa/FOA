@@ -2,6 +2,7 @@ const jwt = require('jsonwebtoken');
 const config = require('../config');
 const prisma = require('../config/prisma');
 const { unauthorized } = require('../utils/response');
+const { getCachedContext } = require('../utils/context-cache');
 
 /**
  * Verifies the JWT access token and attaches req.user
@@ -23,16 +24,18 @@ const authenticate = async (req, res, next) => {
       return unauthorized(res, 'Invalid or expired token');
     }
 
-    const user = await prisma.user.findUnique({
-      where: { id: decoded.userId },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        status: true,
-        isPlatformAdmin: true,
-      },
-    });
+    const user = await getCachedContext(`user:${decoded.userId}`, () =>
+      prisma.user.findUnique({
+        where: { id: decoded.userId },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          status: true,
+          isPlatformAdmin: true,
+        },
+      })
+    );
 
     if (!user || user.status !== 'ACTIVE') {
       return unauthorized(res, 'User account is not active');

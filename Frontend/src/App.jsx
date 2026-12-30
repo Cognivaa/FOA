@@ -1,38 +1,45 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import ProtectedRoute from './components/ProtectedRoute';
 import Layout from './components/Layout';
 
-import Login from './pages/Login';
-import Register from './pages/Register';
-import ForgotPassword from './pages/ForgotPassword';
-import ResetPassword from './pages/ResetPassword';
-import Dashboard from './pages/Dashboard';
-import Projects from './pages/Projects';
-import Jobs from './pages/Jobs';
-import Quotations from './pages/Quotations';
-import Bills from './pages/Bills';
-import Payments from './pages/Payments';
-import Tasks from './pages/Tasks';
-import Employees from './pages/Employees';
-import HrLetters from './pages/HrLetters';
-import OfferAcceptance from './pages/OfferAcceptance';
-import Clients from './pages/Clients';
-import Tenders from './pages/Tenders';
-import Approvals from './pages/Approvals';
-import Settings from './pages/Settings';
-import Companies from './pages/Companies';
-import Roles from './pages/Roles';
-import Departments from './pages/Departments';
-import Reports from './pages/Reports';
-import SuperAdmin from './pages/SuperAdmin';
+const Login = lazy(() => import('./pages/Login'));
+const Register = lazy(() => import('./pages/Register'));
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword'));
+const ResetPassword = lazy(() => import('./pages/ResetPassword'));
+const OfferAcceptance = lazy(() => import('./pages/OfferAcceptance'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Projects = lazy(() => import('./pages/Projects'));
+const Jobs = lazy(() => import('./pages/Jobs'));
+const Quotations = lazy(() => import('./pages/Quotations'));
+const Bills = lazy(() => import('./pages/Bills'));
+const Payments = lazy(() => import('./pages/Payments'));
+const Tasks = lazy(() => import('./pages/Tasks'));
+const Employees = lazy(() => import('./pages/Employees'));
+const HrLetters = lazy(() => import('./pages/HrLetters'));
+const Clients = lazy(() => import('./pages/Clients'));
+const Tenders = lazy(() => import('./pages/Tenders'));
+const Approvals = lazy(() => import('./pages/Approvals'));
+const Settings = lazy(() => import('./pages/Settings'));
+const Companies = lazy(() => import('./pages/Companies'));
+const Roles = lazy(() => import('./pages/Roles'));
+const Departments = lazy(() => import('./pages/Departments'));
+const Reports = lazy(() => import('./pages/Reports'));
+const SuperAdmin = lazy(() => import('./pages/SuperAdmin'));
+
+const RouteFallback = () => (
+  <div className="min-h-[240px] flex items-center justify-center">
+    <div className="w-7 h-7 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+  </div>
+);
 
 export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <Routes>
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
           {/* Public Routes */}
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
@@ -72,7 +79,8 @@ export default function App() {
 
           {/* Catch-all */}
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
-        </Routes>
+          </Routes>
+        </Suspense>
       </AuthProvider>
     </BrowserRouter>
   );

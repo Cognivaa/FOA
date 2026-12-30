@@ -1,4 +1,11 @@
-const API_BASE = '/api/v1';
+const RAW_BACKEND_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+export const API_BASE = RAW_BACKEND_URL ? `${RAW_BACKEND_URL}/api/v1` : '/api/v1';
+
+/**
+ * Lightweight pre-warm ping so sleeping free-tier servers start booting before form submit
+ */
+export const wakeBackend = () =>
+  fetch(`${API_BASE}/health`, { method: 'GET', cache: 'no-store' });
 
 export const getStoredTokens = () => ({
   accessToken: localStorage.getItem('foa_access_token'),
@@ -20,6 +27,7 @@ export const clearStoredTokens = () => {
   localStorage.removeItem('foa_active_company_id');
   localStorage.removeItem('foa_active_org_id');
   localStorage.removeItem('foa_user');
+  localStorage.removeItem('foa_session_cache');
 };
 
 /**

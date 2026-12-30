@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   FileText,
   FileCheck2,
@@ -7,6 +7,7 @@ import {
   Send,
   CheckCircle2,
   XCircle,
+  ArrowRightCircle,
   Download,
   Upload,
   RotateCcw,
@@ -27,7 +28,7 @@ import {
   Briefcase,
   FileSignature,
 } from 'lucide-react';
-import { apiRequest, getStoredTokens } from '../api/client';
+import { API_BASE, apiRequest, getStoredTokens } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { numberToIndianWords } from './Quotations';
 
@@ -194,6 +195,33 @@ export default function HrLetters() {
   const [editingRefNumber, setEditingRefNumber] = useState('');
   const [editingStatus, setEditingStatus] = useState('DRAFT');
   const [saving, setSaving] = useState(false);
+  const [pageNotice, setPageNotice] = useState('');
+  const pageBodyRefs = useRef({});
+  const noticeTimerRef = useRef(null);
+
+  const showPageNotice = (msg) => {
+    setPageNotice(msg);
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = setTimeout(() => setPageNotice(''), 4000);
+  };
+
+  const isPageNearFull = (bodyKey) => {
+    const el = pageBodyRefs.current[bodyKey];
+    if (!el) return false;
+    const first = el.firstElementChild;
+    const last = el.lastElementChild;
+    const contentHeight =
+      first && last
+        ? last.getBoundingClientRect().bottom - first.getBoundingClientRect().top
+        : 0;
+    return contentHeight + 150 > el.clientHeight;
+  };
+
+  const scrollToPageDomId = (domId) => {
+    setTimeout(() => {
+      document.getElementById(domId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
 
   // Format Picker Modal (just like Quotations.jsx "Select Quotation Type" modal!)
   const [showFormatModal, setShowFormatModal] = useState(false);
@@ -592,15 +620,125 @@ export default function HrLetters() {
     }));
   };
 
-  // Dynamic text box section handlers
-  const handleAddSection = (pageKey) => {
+  // Dynamic text box section handlers (keeps A4 pages fixed height; overflows onto next page)
+  const placeSectionOnNextPage = (placement, newSec, afterPageId = null) => {
+    const matchingPages = (form.additionalPages || []).filter(
+      (p) => (p.placement || 'END') === placement
+    );
+    const candidateTarget = afterPageId ? null : matchingPages[matchingPages.length - 1];
+
+    if (candidateTarget && !isPageNearFull(candidateTarget.id)) {
+      setForm((prev) => ({
+        ...prev,
+        additionalPages: (prev.additionalPages || []).map((p) =>
+          p.id === candidateTarget.id
+            ? { ...p, sections: [...(p.sections || []), newSec] }
+            : p
+        ),
+      }));
+      scrollToPageDomId(`hr-page-${candidateTarget.id}`);
+      showPageNotice('Current page is at A4 capacity — placed new text box on the next page.');
+      return;
+    }
+
+    const newPageId = `cont_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const newPage = {
+      id: newPageId,
+      title:
+        placement === 'AFTER_PAGE_1'
+          ? 'Offer / Joining Terms (Continued)'
+          : 'Additional Terms & Annexure',
+      content: '',
+      placement,
+      sections: [newSec],
+    };
+
+    setForm((prev) => {
+      const list = [...(prev.additionalPages || [])];
+      if (afterPageId) {
+        const idx = list.findIndex((p) => p.id === afterPageId);
+        if (idx !== -1) {
+          list.splice(idx + 1, 0, newPage);
+          return { ...prev, additionalPages: list };
+        }
+      }
+      return { ...prev, additionalPages: [...list, newPage] };
+    });
+    scrollToPageDomId(`hr-page-${newPageId}`);
+    showPageNotice('Current page is at A4 capacity — created a new A4 page for the text box.');
+  };
+
+  const handleAddSection = (pageKey, { forceNextPage = false } = {}) => {
     const targetKey = pageKey === 'page1' ? 'page1Sections' : 'page2Sections';
+    const placement = pageKey === 'page1' ? 'AFTER_PAGE_1' : 'END';
+    const newSec = { id: `${pageKey}_${Date.now()}`, header: 'Custom Section:', content: '' };
+
+    if (forceNextPage || isPageNearFull(pageKey)) {
+      placeSectionOnNextPage(placement, newSec);
+      return;
+    }
+
     setForm((prev) => ({
       ...prev,
-      [targetKey]: [
-        ...prev[targetKey],
-        { id: `${pageKey}_${Date.now()}`, header: 'Custom Section:', content: '' },
-      ],
+      [targetKey]: [...prev[targetKey], newSec],
+    }));
+  };
+
+  const handleMoveSectionToNextPage = (pageKey, secId) => {
+    const targetKey = pageKey === 'page1' ? 'page1Sections' : 'page2Sections';
+    const placement = pageKey === 'page1' ? 'AFTER_PAGE_1' : 'END';
+    const targetSec = (form[targetKey] || []).find((s) => s.id === secId);
+    if (!targetSec) return;
+
+    setForm((prev) => ({
+      ...prev,
+      [targetKey]: prev[targetKey].filter((s) => s.id !== secId),
+    }));
+    placeSectionOnNextPage(placement, targetSec);
+  };
+
+  const handleAddSectionToAdditionalPage = (pageId) => {
+    const page = (form.additionalPages || []).find((p) => p.id === pageId);
+    if (!page) return;
+    const newSec = { id: `hr_ap_${Date.now()}`, header: 'Custom Section:', content: '' };
+
+    if (isPageNearFull(pageId)) {
+      placeSectionOnNextPage(page.placement || 'END', newSec, pageId);
+      return;
+    }
+
+    setForm((prev) => ({
+      ...prev,
+      additionalPages: (prev.additionalPages || []).map((p) =>
+        p.id === pageId ? { ...p, sections: [...(p.sections || []), newSec] } : p
+      ),
+    }));
+  };
+
+  const handleUpdateAdditionalPageSection = (pageId, secId, field, value) => {
+    setForm((prev) => ({
+      ...prev,
+      additionalPages: (prev.additionalPages || []).map((p) =>
+        p.id === pageId
+          ? {
+              ...p,
+              sections: (p.sections || []).map((s) =>
+                s.id === secId ? { ...s, [field]: value } : s
+              ),
+            }
+          : p
+      ),
+    }));
+  };
+
+  const handleRemoveAdditionalPageSection = (pageId, secId) => {
+    setForm((prev) => ({
+      ...prev,
+      additionalPages: (prev.additionalPages || []).map((p) =>
+        p.id === pageId
+          ? { ...p, sections: (p.sections || []).filter((s) => s.id !== secId) }
+          : p
+      ),
     }));
   };
 
@@ -621,15 +759,23 @@ export default function HrLetters() {
   };
 
   // Multi-page handlers
-  const handleAddPage = () => {
+  const handleAddPage = (placement = 'END') => {
     const nextNum = 3 + (form.additionalPages?.length || 0);
+    const newPageId = `page_${Date.now()}`;
     setForm((prev) => ({
       ...prev,
       additionalPages: [
         ...(prev.additionalPages || []),
-        { id: `page_${Date.now()}`, title: `Annexure ${nextNum - 2}: Additional Terms`, content: '' },
+        {
+          id: newPageId,
+          title: `Annexure ${nextNum - 2}: Additional Terms`,
+          content: '',
+          placement,
+          sections: [{ id: `hr_sec_${Date.now()}`, header: 'Section Details:', content: '' }],
+        },
       ],
     }));
+    scrollToPageDomId(`hr-page-${newPageId}`);
   };
 
   const handlePageChange = (pageId, field, val) => {
@@ -680,7 +826,19 @@ export default function HrLetters() {
         signatoryName: form.signatoryName,
         signatoryDesignation: form.signatoryDesignation,
         signatoryPhone: form.signatoryPhone,
-        additionalPages: form.additionalPages || [],
+        additionalPages: (form.additionalPages || []).map((p) => {
+          const sectionText = Array.isArray(p.sections) && p.sections.length > 0
+            ? p.sections
+                .filter((s) => s.header || s.content)
+                .map((s) => `${s.header ? s.header + '\n' : ''}${s.content || ''}`)
+                .join('\n\n')
+            : '';
+          return {
+            ...p,
+            placement: p.placement || 'END',
+            content: p.content || sectionText,
+          };
+        }),
       };
 
       const termsText =
@@ -795,8 +953,8 @@ export default function HrLetters() {
       const { accessToken, activeCompanyId } = getStoredTokens();
       const ep =
         templateModalKind === 'offer'
-          ? '/api/v1/companies/offer-template/sample'
-          : '/api/v1/companies/joining-template/sample';
+          ? `${API_BASE}/companies/offer-template/sample`
+          : `${API_BASE}/companies/joining-template/sample`;
       const res = await fetch(ep, {
         headers: {
           Authorization: `Bearer ${accessToken}`,
@@ -821,7 +979,7 @@ export default function HrLetters() {
     const kind = kindOverride || templateModalKind;
     try {
       const { accessToken, activeCompanyId, activeOrganizationId } = getStoredTokens();
-      const res = await fetch(`/api/v1/companies/${activeCompany.id}/${kind}-template/preview`, {
+      const res = await fetch(`${API_BASE}/companies/${activeCompany.id}/${kind}-template/preview`, {
         headers: {
           Authorization: `Bearer ${accessToken}`,
           'x-company-id': activeCompanyId,
@@ -857,7 +1015,7 @@ export default function HrLetters() {
       formData.append('template', file);
 
       const res = await fetch(
-        `/api/v1/companies/${activeCompany?.id}/${templateModalKind}-template`,
+        `${API_BASE}/companies/${activeCompany?.id}/${templateModalKind}-template`,
         {
           method: 'POST',
           headers: {
@@ -904,8 +1062,8 @@ export default function HrLetters() {
       const { accessToken, activeCompanyId, activeOrganizationId } = getStoredTokens();
       const endpoint =
         kind === 'offer'
-          ? `/api/v1/hr-letters/offers/${id}/${fileExt}`
-          : `/api/v1/hr-letters/joining-letters/${id}/${fileExt}`;
+          ? `${API_BASE}/hr-letters/offers/${id}/${fileExt}`
+          : `${API_BASE}/hr-letters/joining-letters/${id}/${fileExt}`;
       const res = await fetch(endpoint, {
         headers: {
           ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
@@ -1098,14 +1256,25 @@ export default function HrLetters() {
             className="font-bold text-xs text-slate-900 bg-transparent hover:bg-slate-50 focus:bg-white border-b border-dashed border-slate-300 hover:border-blue-400 focus:border-blue-600 px-1.5 py-0.5 w-full max-w-md focus:outline-none transition-colors"
           />
         </div>
-        <button
-          type="button"
-          onClick={() => handleRemoveSection(pageKey, sec.id)}
-          className="text-slate-400 hover:text-red-600 p-1 rounded hover:bg-red-50 transition-colors"
-          title="Remove this text box section"
-        >
-          <Trash2 className="w-3.5 h-3.5" />
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => handleMoveSectionToNextPage(pageKey, sec.id)}
+            className="inline-flex items-center gap-1 text-[10px] font-semibold text-indigo-600 hover:text-indigo-800 px-1.5 py-0.5 rounded hover:bg-indigo-50 transition-colors"
+            title="Move this text box to the next A4 page"
+          >
+            <ArrowRightCircle className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Next Page</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleRemoveSection(pageKey, sec.id)}
+            className="text-slate-400 hover:text-red-600 p-1 rounded hover:bg-red-50 transition-colors"
+            title="Remove this text box section"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
       </div>
       <textarea
         value={sec.content}
@@ -1117,12 +1286,121 @@ export default function HrLetters() {
     </div>
   );
 
+  const renderAdditionalPageCard = (page, pageNumber) => (
+    <div
+      key={page.id}
+      id={`hr-page-${page.id}`}
+      className="w-full max-w-4xl bg-white shadow-2xl rounded-sm border border-slate-300/90 p-8 sm:p-12 text-slate-900 font-sans relative h-[1240px] flex flex-col justify-between overflow-hidden"
+    >
+      <div
+        ref={(el) => {
+          pageBodyRefs.current[page.id] = el;
+        }}
+        className="flex-1 min-h-0 overflow-y-auto space-y-4 pr-1"
+      >
+        {renderPageHeader()}
+
+        <div className="flex justify-between items-center border-b border-slate-300 pb-2 gap-2">
+          <div className="w-full mr-2">
+            <label className="text-[10px] font-bold uppercase text-indigo-700 block mb-0.5">
+              Page {pageNumber} Title / Header:
+            </label>
+            <input
+              type="text"
+              value={page.title}
+              onChange={(e) => handlePageChange(page.id, 'title', e.target.value)}
+              placeholder="Enter page header or title..."
+              className="w-full font-bold text-sm text-slate-900 border border-slate-300 rounded px-2.5 py-1 focus:outline-blue-500 bg-indigo-50/30"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => handleAddSectionToAdditionalPage(page.id)}
+            className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:text-blue-800 bg-blue-50 hover:bg-blue-100 px-2.5 py-1.5 rounded border border-blue-200 flex-shrink-0 transition-colors"
+            title="Add text box (creates next page automatically if A4 page is full)"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add Text Box</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleRemovePage(page.id)}
+            className="inline-flex items-center gap-1 text-red-600 hover:text-red-800 bg-red-50 hover:bg-red-100 px-3 py-1.5 rounded border border-red-200 text-xs font-semibold flex-shrink-0 transition-colors"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Remove Page</span>
+          </button>
+        </div>
+
+        {Array.isArray(page.sections) && page.sections.length > 0 && (
+          <div className="space-y-3">
+            {page.sections.map((sec) => (
+              <div
+                key={sec.id}
+                className="space-y-1.5 p-3 rounded-lg border border-slate-200 bg-white/70 hover:border-slate-300 transition-colors"
+              >
+                <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1.5">
+                  <div className="flex items-center gap-1.5 flex-1">
+                    <AlignLeft className="w-3.5 h-3.5 text-slate-400" />
+                    <input
+                      type="text"
+                      value={sec.header}
+                      onChange={(e) => handleUpdateAdditionalPageSection(page.id, sec.id, 'header', e.target.value)}
+                      placeholder="Section Header..."
+                      className="font-bold text-xs text-slate-900 bg-transparent hover:bg-slate-50 focus:bg-white border-b border-dashed border-slate-300 hover:border-blue-400 focus:border-blue-600 px-1.5 py-0.5 w-full max-w-md focus:outline-none transition-colors"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveAdditionalPageSection(page.id, sec.id)}
+                    className="text-slate-400 hover:text-red-600 p-1 rounded hover:bg-red-50 transition-colors"
+                    title="Remove this text box"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <textarea
+                  value={sec.content}
+                  onChange={(e) => handleUpdateAdditionalPageSection(page.id, sec.id, 'content', e.target.value)}
+                  rows={4}
+                  placeholder="Type section details here..."
+                  className="w-full text-xs leading-relaxed font-sans text-slate-800 p-2.5 bg-slate-50/50 hover:bg-white focus:bg-white border border-slate-200 focus:border-blue-500 rounded focus:ring-1 focus:ring-blue-500 focus:outline-none transition-colors"
+                />
+              </div>
+            ))}
+          </div>
+        )}
+
+        {(page.content || !Array.isArray(page.sections) || page.sections.length === 0) && (
+          <div className="space-y-1.5">
+            <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wide">
+              Page Notes / Content:
+            </label>
+            <textarea
+              value={page.content}
+              onChange={(e) => handlePageChange(page.id, 'content', e.target.value)}
+              rows={Array.isArray(page.sections) && page.sections.length > 0 ? 5 : 18}
+              placeholder="Add annexure details, NDA, equipment policy, or job description here..."
+              className="w-full text-xs leading-relaxed font-sans text-slate-800 p-3 bg-slate-50/50 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-500 focus:outline-none"
+            />
+          </div>
+        )}
+      </div>
+
+      {renderPageFooter(pageNumber)}
+    </div>
+  );
+
   // =========================================================================
   // VIEW: INTERACTIVE A4 DOCUMENT CANVAS EDITOR (LIKE QUOTATIONS.JSX)
   // =========================================================================
   if (viewMode === 'DOCUMENT_EDITOR') {
     const editorFormats = editorKind === 'OFFER' ? OFFER_FORMATS : JOINING_FORMATS;
     const isOfferEditor = editorKind === 'OFFER';
+    const afterPage1 = (form.additionalPages || []).filter((p) => p.placement === 'AFTER_PAGE_1');
+    const endPages = (form.additionalPages || []).filter((p) => !p.placement || p.placement === 'END');
+    const page1Num = 1;
+    const page2Num = 2 + afterPage1.length;
 
     return (
       <div className="space-y-4">
@@ -1290,27 +1568,36 @@ export default function HrLetters() {
               href="#hr-page-1"
               className="px-2 py-0.5 bg-white border border-slate-300 rounded hover:bg-blue-50 font-medium text-slate-700"
             >
-              Page 1: Letter &amp; Terms
+              Page {page1Num}: Letter &amp; Terms
             </a>
+            {afterPage1.map((p, idx) => (
+              <a
+                key={p.id}
+                href={`#hr-page-${p.id}`}
+                className="px-2 py-0.5 bg-indigo-50 border border-indigo-200 text-indigo-800 rounded hover:bg-indigo-100 font-medium truncate max-w-[150px]"
+              >
+                Page {page1Num + 1 + idx}: {p.title || 'Letter Cont.'}
+              </a>
+            ))}
             <a
               href="#hr-page-2"
               className="px-2 py-0.5 bg-white border border-slate-300 rounded hover:bg-blue-50 font-medium text-slate-700"
             >
-              Page 2: Compensation &amp; Signoff
+              Page {page2Num}: Compensation &amp; Signoff
             </a>
-            {form.additionalPages?.map((p, idx) => (
+            {endPages.map((p, idx) => (
               <a
                 key={p.id}
-                href={`#hr-page-${3 + idx}`}
+                href={`#hr-page-${p.id}`}
                 className="px-2 py-0.5 bg-indigo-50 border border-indigo-200 text-indigo-800 rounded hover:bg-indigo-100 font-medium truncate max-w-[150px]"
               >
-                Page {3 + idx}: {p.title || 'Annexure'}
+                Page {page2Num + 1 + idx}: {p.title || 'Annexure'}
               </a>
             ))}
           </div>
           <button
             type="button"
-            onClick={handleAddPage}
+            onClick={() => handleAddPage('END')}
             className="text-[11px] font-bold text-blue-600 hover:underline flex items-center gap-1 flex-shrink-0"
           >
             <Plus className="w-3 h-3" />
@@ -1318,14 +1605,28 @@ export default function HrLetters() {
           </button>
         </div>
 
-        {/* STACKED A4 DOCUMENT CANVAS */}
+        {pageNotice && (
+          <div className="bg-indigo-50 border border-indigo-200 text-indigo-800 px-3.5 py-2 rounded-lg text-xs font-medium flex items-center justify-between">
+            <span>{pageNotice}</span>
+            <button type="button" onClick={() => setPageNotice('')} className="text-indigo-500 hover:text-indigo-800">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* STACKED A4 DOCUMENT CANVAS (FIXED A4 HEIGHT PER SHEET) */}
         <div className="bg-slate-300/80 p-4 sm:p-8 rounded-2xl flex flex-col items-center gap-8 overflow-x-auto min-h-[900px]">
           {/* ==================== PAGE 1 ==================== */}
           <div
             id="hr-page-1"
-            className="w-full max-w-4xl bg-white shadow-2xl rounded-sm border border-slate-300/90 p-8 sm:p-12 space-y-5 text-slate-900 font-sans relative min-h-[1080px] flex flex-col justify-between"
+            className="w-full max-w-4xl bg-white shadow-2xl rounded-sm border border-slate-300/90 p-8 sm:p-12 text-slate-900 font-sans relative h-[1240px] flex flex-col justify-between overflow-hidden"
           >
-            <div className="space-y-4">
+            <div
+              ref={(el) => {
+                pageBodyRefs.current['page1'] = el;
+              }}
+              className="flex-1 min-h-0 overflow-y-auto space-y-4 pr-1"
+            >
               {renderPageHeader()}
 
               {/* Ref No & Date */}
@@ -1648,15 +1949,23 @@ export default function HrLetters() {
               </div>
             </div>
 
-            {renderPageFooter(1)}
+            {renderPageFooter(page1Num)}
           </div>
 
-          {/* ==================== PAGE 2: COMPENSATION BREAKUP & SIGNOFF ==================== */}
+          {/* Continuation Pages after Page 1 */}
+          {afterPage1.map((page, idx) => renderAdditionalPageCard(page, page1Num + 1 + idx))}
+
+          {/* ==================== COMPENSATION BREAKUP & SIGNOFF ==================== */}
           <div
             id="hr-page-2"
-            className="w-full max-w-4xl bg-white shadow-2xl rounded-sm border border-slate-300/90 p-8 sm:p-12 space-y-6 text-slate-900 font-sans relative min-h-[1080px] flex flex-col justify-between"
+            className="w-full max-w-4xl bg-white shadow-2xl rounded-sm border border-slate-300/90 p-8 sm:p-12 text-slate-900 font-sans relative h-[1240px] flex flex-col justify-between overflow-hidden"
           >
-            <div className="space-y-4">
+            <div
+              ref={(el) => {
+                pageBodyRefs.current['page2'] = el;
+              }}
+              className="flex-1 min-h-0 overflow-y-auto space-y-4 pr-1"
+            >
               {renderPageHeader()}
 
               <div className="flex justify-between items-center border-b border-slate-300 pb-2">
@@ -1852,72 +2161,21 @@ export default function HrLetters() {
               </div>
             </div>
 
-            {renderPageFooter(2)}
+            {renderPageFooter(page2Num)}
           </div>
 
-          {/* ==================== ADDITIONAL PAGES (3..N) ==================== */}
-          {form.additionalPages?.map((page, idx) => {
-            const pageNumber = 3 + idx;
-            return (
-              <div
-                key={page.id}
-                id={`hr-page-${pageNumber}`}
-                className="w-full max-w-4xl bg-white shadow-2xl rounded-sm border border-slate-300/90 p-8 sm:p-12 space-y-6 text-slate-900 font-sans relative min-h-[1080px] flex flex-col justify-between"
-              >
-                <div className="space-y-4">
-                  {renderPageHeader()}
-
-                  <div className="flex justify-between items-center border-b border-slate-300 pb-2">
-                    <div className="w-full mr-4">
-                      <label className="text-[10px] font-bold uppercase text-indigo-700 block mb-0.5">
-                        Page Title / Header:
-                      </label>
-                      <input
-                        type="text"
-                        value={page.title}
-                        onChange={(e) => handlePageChange(page.id, 'title', e.target.value)}
-                        placeholder="Enter page header or title..."
-                        className="w-full font-bold text-sm text-slate-900 border border-slate-300 rounded px-2.5 py-1 focus:outline-blue-500 bg-indigo-50/30"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleRemovePage(page.id)}
-                      className="inline-flex items-center gap-1 text-red-600 hover:text-red-800 bg-red-50 hover:bg-red-100 px-3 py-1.5 rounded border border-red-200 text-xs font-semibold flex-shrink-0 transition-colors"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Remove Page</span>
-                    </button>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wide">
-                      Page Content:
-                    </label>
-                    <textarea
-                      value={page.content}
-                      onChange={(e) => handlePageChange(page.id, 'content', e.target.value)}
-                      rows={20}
-                      placeholder="Add annexure details, NDA, equipment policy, or job description here..."
-                      className="w-full text-xs leading-relaxed font-sans text-slate-800 p-3 bg-slate-50/50 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-500 focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                {renderPageFooter(pageNumber)}
-              </div>
-            );
-          })}
+          {/* ==================== ADDITIONAL PAGES (ANNEXURES / END) ==================== */}
+          {endPages.map((page, idx) => renderAdditionalPageCard(page, page2Num + 1 + idx))}
 
           {/* Add Another Page Bottom Action Card */}
           <div className="w-full max-w-4xl bg-white/90 border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-xl p-6 text-center space-y-2 transition-all">
             <h4 className="text-sm font-bold text-slate-800">Need to add another page?</h4>
             <p className="text-xs text-slate-500">
-              Add unlimited pages. Each page automatically receives your company letterhead header, editable title, text box, and dynamic footer page numbering.
+              Add unlimited pages. Each page keeps a fixed A4 size with your letterhead header, editable text boxes, and dynamic page numbering.
             </p>
             <button
               type="button"
-              onClick={handleAddPage}
+              onClick={() => handleAddPage('END')}
               className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg shadow-sm transition-colors"
             >
               <Plus className="w-4 h-4" />

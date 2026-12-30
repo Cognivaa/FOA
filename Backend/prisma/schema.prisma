@@ -655,6 +655,14 @@ model Quotation {
   projectName String  @db.VarChar(255)
   description String?
 
+  // Structured quotation classification & tender/document metadata
+  quotationType            String  @default("NORMAL") @db.VarChar(30)
+  tenderNumber             String? @db.VarChar(100)
+  tenderDepartment         String? @db.VarChar(150)
+  tenderSubmissionDeadline String? @db.VarChar(50)
+  tenderEmdAmount          String? @db.VarChar(100)
+  documentMeta             Json?
+
   quotationDate DateTime @db.Date
   validUntil    DateTime @db.Date
 
@@ -684,6 +692,7 @@ model Quotation {
 
   @@unique([organizationId, companyId, quotationNumber])
   @@index([organizationId, companyId, status])
+  @@index([organizationId, companyId, quotationType])
   @@map("quotations")
 }
 

@@ -66,6 +66,7 @@ const listQuotations = async (req, res, next) => {
     const { total, data } = await service.listQuotations(req.organization.id, {
       companyId: req.query.companyId,
       status: req.query.status,
+      quotationType: req.query.quotationType,
       search: req.query.search,
       skip,
       take,

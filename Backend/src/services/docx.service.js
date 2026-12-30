@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const PizZip = require('pizzip');
 const Docxtemplater = require('docxtemplater');
+const { extractQuotationMetadata } = require('../utils/quotation-meta');
 const {
   Document,
   Packer,
@@ -1629,46 +1630,15 @@ const formatQuotationForDocx = (quotation) => {
   const company = quotation.company || {};
   const client = quotation.client || {};
 
-  // Decode potential tendering or structured quotation metadata in quotation.description
-  let cleanDescription = quotation.description || '';
-  let quotationType = quotation.quotationType || 'NORMAL';
-  let tenderNumber = '-';
-  let tenderDepartment = '-';
-  let tenderEmdAmount = '-';
-  let tenderSubmissionDeadline = '-';
-  let docMeta = null;
-
-  if (quotation.description && quotation.description.startsWith('[QUOTATION_DOC:')) {
-    const match = quotation.description.match(/^\[QUOTATION_DOC:(.*?)\]\n?([\s\S]*)$/);
-    if (match) {
-      try {
-        docMeta = JSON.parse(match[1]);
-        if (docMeta.isTender) {
-          quotationType = 'TENDERING';
-          tenderNumber = docMeta.tenderNumber || '-';
-          tenderDepartment = docMeta.tenderDepartment || '-';
-          tenderEmdAmount = docMeta.tenderEmdAmount || '-';
-          tenderSubmissionDeadline = docMeta.tenderSubmissionDeadline || '-';
-        }
-        cleanDescription = match[2] || docMeta.scopeOfWork || '';
-      } catch {}
-    }
-  } else if (quotation.description && quotation.description.startsWith('[TENDER_META:')) {
-    const match = quotation.description.match(/^\[TENDER_META:(.*?)\]\n?([\s\S]*)$/);
-    if (match) {
-      try {
-        const meta = JSON.parse(match[1]);
-        quotationType = 'TENDERING';
-        tenderNumber = meta.tenderNo || '-';
-        tenderDepartment = meta.dept || '-';
-        tenderEmdAmount = meta.emd || '-';
-        tenderSubmissionDeadline = meta.deadline || '-';
-        cleanDescription = match[2] || '';
-      } catch {
-        // fallback
-      }
-    }
-  }
+  // Read structured quotation/tender metadata from DB columns (with legacy description fallback)
+  const extracted = extractQuotationMetadata(quotation);
+  const quotationType = extracted.quotationType || 'NORMAL';
+  const tenderNumber = extracted.tenderNumber || '-';
+  const tenderDepartment = extracted.tenderDepartment || '-';
+  const tenderEmdAmount = extracted.tenderEmdAmount || '-';
+  const tenderSubmissionDeadline = extracted.tenderSubmissionDeadline || '-';
+  const docMeta = extracted.docMeta;
+  const cleanDescription = extracted.cleanDescription || docMeta?.scopeOfWork || '';
 
   const companyAddressParts = [
     company.addressLine,
@@ -1754,7 +1724,19 @@ const formatQuotationForDocx = (quotation) => {
     page1Sections: docMeta?.page1Sections || [],
     page2Sections: docMeta?.page2Sections || [],
     page3Sections: docMeta?.page3Sections || [],
-    additionalPages: docMeta?.additionalPages || [],
+    additionalPages: (docMeta?.additionalPages || []).map((p) => {
+      const sectionText =
+        Array.isArray(p.sections) && p.sections.length > 0
+          ? p.sections
+              .filter((s) => s.header || s.content)
+              .map((s) => `${s.header ? s.header + '\n' : ''}${s.content || ''}`)
+              .join('\n\n')
+          : '';
+      return {
+        ...p,
+        content: p.content || sectionText,
+      };
+    }),
 
     items,
   };
@@ -3184,7 +3166,19 @@ const formatHrLetterForDocx = (record, kind = 'OFFER') => {
       : [];
 
   const page2Sections = Array.isArray(docMeta.page2Sections) ? docMeta.page2Sections : [];
-  const additionalPages = Array.isArray(docMeta.additionalPages) ? docMeta.additionalPages : [];
+  const additionalPages = (Array.isArray(docMeta.additionalPages) ? docMeta.additionalPages : []).map((p) => {
+    const sectionText =
+      Array.isArray(p.sections) && p.sections.length > 0
+        ? p.sections
+            .filter((s) => s.header || s.content)
+            .map((s) => `${s.header ? s.header + '\n' : ''}${s.content || ''}`)
+            .join('\n\n')
+        : '';
+    return {
+      ...p,
+      content: p.content || sectionText,
+    };
+  });
 
   const recipientName = isOffer ? record.candidateName : record.employeeName;
   const recipientEmail = isOffer ? record.candidateEmail : record.employeeEmail;

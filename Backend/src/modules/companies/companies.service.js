@@ -1,13 +1,26 @@
 const prisma = require('../../config/prisma');
+const { invalidateContextPrefix } = require('../../utils/context-cache');
+
+const stripHeavyTemplateAssets = (company) => {
+  if (!company || !company.settings || typeof company.settings !== 'object') return company;
+  const lightSettings = { ...company.settings };
+  for (const key of Object.keys(lightSettings)) {
+    if (/(HeaderImage|FooterImage|HeaderParagraphs|FooterParagraphs)$/.test(key)) {
+      delete lightSettings[key];
+    }
+  }
+  return { ...company, settings: lightSettings };
+};
 
 const listCompanies = async (organizationId, userId, isPlatformAdmin = false) => {
   // If platform admin or org owner, return all companies in the org
   // Otherwise return only companies assigned to the user
   if (isPlatformAdmin) {
-    return prisma.company.findMany({
+    const rows = await prisma.company.findMany({
       where: { organizationId },
       orderBy: { createdAt: 'desc' },
     });
+    return rows.map(stripHeavyTemplateAssets);
   }
 
   // Check if owner
@@ -17,10 +30,11 @@ const listCompanies = async (organizationId, userId, isPlatformAdmin = false) =>
   });
 
   if (org?.ownerUserId === userId) {
-    return prisma.company.findMany({
+    const rows = await prisma.company.findMany({
       where: { organizationId },
       orderBy: { createdAt: 'desc' },
     });
+    return rows.map(stripHeavyTemplateAssets);
   }
 
   const assignments = await prisma.userCompanyAssignment.findMany({
@@ -32,7 +46,7 @@ const listCompanies = async (organizationId, userId, isPlatformAdmin = false) =>
     include: { company: true },
   });
 
-  return assignments.map((a) => a.company);
+  return assignments.map((a) => stripHeavyTemplateAssets(a.company));
 };
 
 const getCompanyDetails = async (organizationId, companyId) => {
@@ -158,10 +172,12 @@ const updateCompanyStatus = async (organizationId, companyId, status) => {
     throw error;
   }
 
-  return prisma.company.update({
+  const updated = await prisma.company.update({
     where: { id: companyId },
     data: { status },
   });
+  invalidateContextPrefix(`company:${organizationId}:${companyId}:`);
+  return updated;
 };
 
 const storageService = require('../../services/storage.service');

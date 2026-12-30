@@ -1,4 +1,5 @@
 const prisma = require('../../config/prisma');
+const { invalidateContextPrefix } = require('../../utils/context-cache');
 
 const getSettings = async (organizationId) => {
   return prisma.organizationSettings.upsert({
@@ -9,7 +10,7 @@ const getSettings = async (organizationId) => {
 };
 
 const updateSettings = async (organizationId, data) => {
-  return prisma.organizationSettings.upsert({
+  const updated = await prisma.organizationSettings.upsert({
     where: { organizationId },
     update: data,
     create: {
@@ -17,6 +18,8 @@ const updateSettings = async (organizationId, data) => {
       ...data,
     },
   });
+  invalidateContextPrefix(`tenant:${organizationId}:`);
+  return updated;
 };
 
 module.exports = {
